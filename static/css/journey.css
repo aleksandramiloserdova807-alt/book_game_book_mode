@@ -1,0 +1,157 @@
+/* Player view only */
+:root {
+    --gold: #f7d893;
+    --edge: #bb9c60;
+    --night: linear-gradient(125deg,#183954f7,#081e36f2);
+    --paper: #fcf4df;
+    --side: clamp(222px, 19vw, 320px);
+    --gap: clamp(8px, 1.4vw, 24px);
+}
+#game-map {
+    color: var(--paper);
+    background: radial-gradient(ellipse at 48% 47%, #316968, #194458 52%, #09213a 85%);
+    font: 14px/1.5 Arial, sans-serif;
+}
+#map-frame { width:100%; height:100%; background:none; border:0 }
+#game-map .hex-cell {
+    fill: transparent !important;
+    stroke: transparent;
+    pointer-events: all;
+    transition: fill .14s, stroke .14s, transform .14s;
+    transform-box: fill-box;
+    transform-origin: center;
+}
+#game-map .show-grid .hex-cell { stroke:#ffe4a864; stroke-width:1 }
+#game-map .hex-cell.visited-cell { fill:#05243752 !important }
+#game-map .hex-cell.available-cell, #game-map .hex-cell.current-cell {
+    stroke:var(--gold); stroke-width:2; fill:#ffdd7d36 !important;
+}
+#game-map .hex-cell:hover { stroke:#ffe8a7; fill:#ffe4a44d !important }
+#game-map .hex-cell.pressed { transform:scale(.91); fill:#ffda8b99 !important; transition-duration:.06s }
+#game-map .dragging .hex-cell { cursor:grabbing }
+#game-map button { cursor:pointer; font-family:inherit }
+button:focus-visible, summary:focus-visible { outline:2px solid var(--gold); outline-offset:-3px }
+#player-profile-button, #detail-toggle, #player-profile-window, #detail, .book-title, .map-tools {
+    position:absolute;
+    background:var(--night);
+    color:var(--paper);
+    border:1px solid var(--edge);
+    border-radius:11px;
+    box-shadow:inset 0 0 0 3px #102a40, inset 0 0 0 4px #daba774d, 0 5px 16px #04142266;
+    backdrop-filter:blur(8px);
+}
+.book-title {
+    top:var(--gap); left:50%; transform:translateX(-50%);
+    margin:0; padding:12px 24px; color:var(--gold);
+    font:bold clamp(18px,1.8vw,30px) Georgia,serif;
+    white-space:nowrap; border-radius:36px; pointer-events:none;
+}
+#player-profile-button, #detail-toggle {
+    top:var(--gap); width:var(--side); height:54px;
+    padding:9px 16px; display:flex; align-items:center;
+    font-weight:600; font-size:14px;
+}
+#player-profile-button, #player-profile-window { left:var(--gap) }
+#detail-toggle, #detail { right:var(--gap) }
+#detail-toggle[hidden] { display:none }
+.player-profile-name { color:inherit; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.player-profile-avatar { order:-1; box-shadow:0 0 0 1px var(--gold); margin-right:8px; width:26px; height:26px; flex-basis:26px }
+#player-profile-button::after, #detail-toggle::after {
+    content:""; width:6px; height:6px; border:solid var(--gold);
+    border-width:0 1px 1px 0; transform:rotate(45deg); margin-left:auto; flex:none;
+}
+#game-map button[aria-expanded=true]::after { transform:rotate(225deg) }
+#player-profile-button:hover, #detail-toggle:hover { background:#1b4058 }
+#player-profile-window, #detail {
+    top:calc(var(--gap) + 62px); width:var(--side);
+    max-height:calc(100vh - var(--gap) - 132px);
+    max-height:calc(100dvh - var(--gap) - 132px); min-height:0;
+    display:flex; flex-direction:column; padding:10px;
+    opacity:0; visibility:hidden; transform:translateY(-9px);
+    transition:opacity .22s, transform .22s, visibility .22s;
+    scrollbar-color:#ceaf70 transparent; scrollbar-width:thin;
+}
+#player-profile-window.visible, #detail.visible { opacity:1; visibility:visible; transform:none }
+#detail { overflow:auto; display:block; padding:16px; overflow-wrap:anywhere }
+#detail::before, #player-profile-window::before {
+    content:""; position:absolute; inset:6px; pointer-events:none;
+    background:
+        linear-gradient(135deg,var(--gold) 49%,transparent 51%) top left,
+        linear-gradient(225deg,var(--gold) 49%,transparent 51%) top right,
+        linear-gradient(45deg,var(--gold) 49%,transparent 51%) bottom left,
+        linear-gradient(315deg,var(--gold) 49%,transparent 51%) bottom right;
+    background-size:10px 10px; background-repeat:no-repeat;
+}
+.player-profile-tabs, .player-profile-footer { background:none; border-color:#e2c48247; padding:0 }
+#game-map .player-profile-main-tab, #player-logout-button, .map-tools button, .task-row {
+    background:none; color:#d5e0ef; border:0; font-size:13px; padding:11px 6px;
+}
+#game-map .player-profile-main-tab.active { color:var(--gold); box-shadow:inset 0 -2px var(--gold) }
+.player-profile-main-panel { padding:5px 0; scrollbar-color:var(--edge) transparent }
+.player-task-list { gap:2px; padding:4px }
+.task-row {
+    display:grid; grid-template-columns:38px minmax(0,1fr);
+    gap:2px 9px; text-align:left; align-items:center;
+    border-bottom:1px solid #ffffff20; border-radius:6px;
+}
+.task-row strong { text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+.thumb {
+    grid-row:span 2; background:#386463; display:grid; place-items:center;
+    width:38px; height:43px; color:var(--gold); font:bold 15px Georgia;
+    clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+}
+#game-map::before {
+    content:""; position:absolute; inset:-30px;
+    background:var(--landscape) center/cover;
+    filter:blur(16px);
+}
+.atlas-ready .cell-art { background-image:var(--atlas); background-repeat:no-repeat; color:transparent }
+#game-map:not(.atlas-ready) #illustration { display:none }
+#cell-picture {
+    width:min(100%, 22vh); margin:0 auto;
+    clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+}
+#cell-picture::before { content:""; display:block; padding-top:115.8333% }
+.task-row:hover, #player-logout-button:hover, .map-tools button:hover { background:#ffe5a117; color:var(--gold) }
+button[aria-pressed=true] { color:var(--gold); background:#ebc3751f; box-shadow:inset 0 0 0 1px #ebc37588 }
+#game-map .completed { color:#91e6ba }
+#game-map .pending { color:#a5d6ff }
+#game-map .rejected, #game-map .player-task-submit-error { color:#ffaea2 }
+#game-map .in-progress, #game-map .player-task-link { color:var(--gold) }
+#game-map .player-task-item, #game-map .player-list-item { background:none; border:0; padding:6px 0 }
+#game-map .player-task-text, #game-map .player-task-submit-label, #game-map .player-list-name,
+#game-map .player-task-submitted-message, #game-map .task-list-message, #game-map .player-list-message, #game-map .player-task-dates {
+    color:#e0e9f1; background:none; line-height:1.55;
+}
+#detail .player-task-title { font:bold 23px/1.15 Georgia,serif; color:var(--gold) }
+#detail .player-task-status { border:none; padding:0; background:none }
+#detail .player-task-submit-form { background:none; border-color:#e2c48260 }
+#detail .player-task-url { background:#061c30; border:1px solid #77919f; color:white; width:100%; min-width:0 }
+#detail .player-task-submit-button {
+    background:linear-gradient(#ffe8af,#e9b856); color:#38250b;
+    font-size:13px; padding:10px 4px; border:1px solid var(--gold); border-radius:7px; height:auto;
+}
+#illustration summary { cursor:pointer; color:var(--gold); font-size:12px; margin-bottom:6px }
+
+.map-tools { display:flex; left:50%; transform:translateX(-50%); bottom:12px; padding:4px; white-space:nowrap }
+.map-tools button { padding:8px 12px; border-radius:6px; font-weight:600 }
+#player-move-overlay > div, #player-color-window { background:var(--night) !important; border:1px solid var(--edge) !important }
+#player-move-overlay > div > div:nth-child(-n+2), .player-color-title, .player-color-description { color:var(--paper) !important }
+@media (max-width:850px) {
+    :root { --side:min(320px, calc(100vw - 16px)); --gap:8px }
+    #player-profile-button, #detail-toggle { width:calc(50vw - 12px); padding:8px 10px; gap:7px; font-size:12px }
+    .book-title { display:none }
+    .map-tools button { padding:8px }
+    .player-profile-name { font-size:12px }
+}
+@media (prefers-reduced-motion:reduce) {
+    #player-profile-window, #detail, #game-map .hex-cell { transition:none }
+}
+.player-task-text { margin:10px 0 }
+.player-task-url::placeholder { color:#b5c5d6 }
+.player-task-submit-error:empty { display:none }
+.player-task-submit-form > * + * { margin-top:7px }
+@supports (gap:1px) {
+    #detail .player-task-submit-form { gap:0 }
+}
+#player-profile-window:not(.visible), #detail:not(.visible) { pointer-events:none }

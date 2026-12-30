@@ -1554,6 +1554,8 @@ document.addEventListener("DOMContentLoaded", function () {
     function applyPlayerColor(color) {
 
         currentPlayerColor = color;
+        const rgb = color.slice(1).match(/../g).map(pair => parseInt(pair, 16));
+        document.documentElement.style.setProperty("--player-rgb", rgb.join(", "));
 
         if (profileAvatar) {
             profileAvatar.style.backgroundColor = color;

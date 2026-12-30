@@ -24,18 +24,13 @@
     transform-box: fill-box;
     transform-origin: center;
 }
-#game-map .show-grid .hex-cell { stroke:rgba(var(--player-rgb), .23); stroke-width:1 }
+#game-map .show-grid .hex-cell { stroke:#17243d99; stroke-width:1 }
 #game-map .hex-cell.visited-cell { fill:#05243752 !important }
 #game-map .hex-cell.available-cell, #game-map .hex-cell.current-cell {
-    stroke:rgba(var(--player-rgb), .62); stroke-width:2;
-    fill:rgba(var(--player-rgb), .13) !important;
+    stroke:var(--gold); stroke-width:2; fill:#ffdd7d36 !important;
 }
-#game-map .hex-cell.current-cell { stroke:rgba(var(--player-rgb), .8); stroke-width:2.5 }
-#game-map .hex-cell:hover {
-    stroke:rgba(var(--player-rgb), .85); stroke-width:2;
-    fill:rgba(var(--player-rgb), .26) !important;
-}
-#game-map .hex-cell.pressed { transform:scale(.91); fill:rgba(var(--player-rgb), .45) !important; transition-duration:.06s }
+#game-map .hex-cell:hover { stroke:#ffe8a7; fill:#ffe4a44d !important }
+#game-map .hex-cell.pressed { transform:scale(.91); fill:#ffda8b99 !important; transition-duration:.06s }
 #game-map .dragging .hex-cell { cursor:grabbing }
 #game-map button { cursor:pointer; font-family:inherit }
 button:focus-visible, summary:focus-visible { outline:2px solid var(--gold); outline-offset:-3px }

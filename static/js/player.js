@@ -73,6 +73,22 @@ document.addEventListener("DOMContentLoaded", function () {
     const byId = id => document.getElementById(id);
     const art = mapFrame.dataset.art;
     const tiles = mapFrame.dataset.tiles;
+    // 18 × 12 equal slots. Only load the atlas when the player has tasks.
+    const atlas = new Image();
+    function paintCell(node, id) {
+        const cell = hexagons.get(id);
+        if (!tiles || !cell) return;
+        const x = (Number(cell.dataset.column) - 1) / (columns - 1);
+        const y = (Number(cell.dataset.row) - 1) / (rows - 1);
+        node.style.backgroundPosition = (100 * x) + "% " + (100 * y) + "%";
+        node.style.backgroundSize = (100 * columns) + "% " + (100 * rows) + "%";
+        node.classList.add("cell-art");
+        if (!atlas.src) atlas.src = tiles;
+    }
+    atlas.onload = () => {
+        map.style.setProperty("--atlas", 'url("' + tiles + '")');
+        map.classList.add("atlas-ready");
+    };
     const compact = matchMedia("(max-width: 850px)");
     const grid = byId("grid");
 
@@ -114,6 +130,9 @@ document.addEventListener("DOMContentLoaded", function () {
         image.setAttribute("height", mapHeight);
         image.setAttribute("preserveAspectRatio", "none");
         image.addEventListener("error", () => setGrid(true));
+        image.addEventListener("load", () => {
+            map.style.setProperty("--landscape", 'url("' + art + '")');
+        });
         svg.appendChild(image);
     }
     function setGrid(enabled) {
@@ -262,6 +281,7 @@ document.addEventListener("DOMContentLoaded", function () {
             Math.max(minWidth, view.width * zoomFactor)
         );
 
+        if (newWidth === maxWidth) return fitMap();
         const scale = newWidth / view.width;
         const newHeight = view.height * scale;
 
@@ -281,10 +301,22 @@ document.addEventListener("DOMContentLoaded", function () {
     const middle = () => ({x: view.x + view.width / 2, y: view.y + view.height / 2});
     byId("zoom-in").onclick = () => zoomAt(middle(), 0.8);
     byId("zoom-out").onclick = () => zoomAt(middle(), 1.25);
-    byId("zoom-reset").onclick = () => zoomAt(middle(), 12);
+    // Crop only the outer clouds on wide screens. Keep the grid inside the viewport.
+    function fitMap() {
+        if (!mapFrame.clientWidth || !mapFrame.clientHeight) return;
+        const height = mapWidth * mapFrame.clientHeight / mapFrame.clientWidth;
+        view.width = mapWidth;
+        view.height = Math.min(mapHeight, Math.max(height, contentHeight + 170));
+        view.x = 0;
+        view.y = (mapHeight - view.height) / 2;
+        updateViewBox();
+    }
+    fitMap();
+    window.addEventListener("resize", fitMap);
+    byId("zoom-reset").onclick = fitMap;
     byId("home-cell").onclick = () => {
         const center = cellCenters.get(currentCellId);
-        if (!center) return zoomAt(middle(), 12);
+        if (!center) return fitMap();
         zoomAt(middle(), Math.min(1, mapWidth / (view.width * 2)));
         view.x = center.x - view.width / 2;
         view.y = center.y - view.height / 2;
@@ -848,12 +880,7 @@ document.addEventListener("DOMContentLoaded", function () {
             const thumb = document.createElement("span");
             thumb.className = "thumb";
             thumb.textContent = id;
-            if (tiles) {
-                const picture = new Image();
-                picture.alt = "";
-                picture.onload = () => thumb.replaceChildren(picture);
-                picture.src = tiles + encodeURIComponent(id) + ".webp";
-            }
+            paintCell(thumb, id);
             const name = document.createElement("strong");
             name.textContent = task.task_title || "Сота " + id;
             const status = document.createElement("small");
@@ -875,12 +902,10 @@ document.addEventListener("DOMContentLoaded", function () {
         detailButton.textContent = "Задание · Сота " + selectedId;
         if (open) showDetail(true);
         const illustration = byId("illustration");
-        illustration.hidden = !tiles;
-        if (tiles) {
-            const img = illustration.querySelector("img");
-            img.onerror = () => { illustration.hidden = true; };
-            img.src = tiles + encodeURIComponent(selectedId) + ".webp";
-        }
+        illustration.hidden = !tiles || !hexagons.has(selectedId);
+        const picture = byId("cell-picture");
+        picture.setAttribute("aria-label", "Сота " + selectedId);
+        paintCell(picture, selectedId);
         const item = document.createElement("div");
         item.className = "player-task-item";
         card.replaceChildren(item);

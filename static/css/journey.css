@@ -10,7 +10,7 @@
 #game-map {
     color: var(--paper);
     background: radial-gradient(ellipse at 48% 47%, #316968, #194458 52%, #09213a 85%);
-    font: 14px/1.5 system-ui, sans-serif;
+    font: 14px/1.5 Arial, sans-serif;
 }
 #map-frame { width:100%; height:100%; background:none; border:0 }
 #game-map .hex-cell {
@@ -55,7 +55,7 @@ button:focus-visible, summary:focus-visible { outline:2px solid var(--gold); out
 #detail-toggle, #detail { right:var(--gap) }
 #detail-toggle[hidden] { display:none }
 .player-profile-name { color:inherit; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.player-profile-avatar { order:-1; outline:1px solid var(--gold); width:26px; height:26px; flex-basis:26px }
+.player-profile-avatar { order:-1; box-shadow:0 0 0 1px var(--gold); margin-right:8px; width:26px; height:26px; flex-basis:26px }
 #player-profile-button::after, #detail-toggle::after {
     content:""; width:6px; height:6px; border:solid var(--gold);
     border-width:0 1px 1px 0; transform:rotate(45deg); margin-left:auto; flex:none;
@@ -64,6 +64,7 @@ button:focus-visible, summary:focus-visible { outline:2px solid var(--gold); out
 #player-profile-button:hover, #detail-toggle:hover { background:#1b4058 }
 #player-profile-window, #detail {
     top:calc(var(--gap) + 62px); width:var(--side);
+    max-height:calc(100vh - var(--gap) - 132px);
     max-height:calc(100dvh - var(--gap) - 132px); min-height:0;
     display:flex; flex-direction:column; padding:10px;
     opacity:0; visibility:hidden; transform:translateY(-9px);
@@ -81,7 +82,7 @@ button:focus-visible, summary:focus-visible { outline:2px solid var(--gold); out
         linear-gradient(315deg,var(--gold) 49%,transparent 51%) bottom right;
     background-size:10px 10px; background-repeat:no-repeat;
 }
-.player-profile-tabs, .player-profile-footer { border-color:#e2c48247; padding:0 }
+.player-profile-tabs, .player-profile-footer { background:none; border-color:#e2c48247; padding:0 }
 #game-map .player-profile-main-tab, #player-logout-button, .map-tools button, .task-row {
     background:none; color:#d5e0ef; border:0; font-size:13px; padding:11px 6px;
 }
@@ -99,7 +100,18 @@ button:focus-visible, summary:focus-visible { outline:2px solid var(--gold); out
     width:38px; height:43px; color:var(--gold); font:bold 15px Georgia;
     clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
 }
-.thumb img { width:38px; height:43px; object-fit:cover }
+#game-map::before {
+    content:""; position:absolute; inset:-30px;
+    background:var(--landscape) center/cover;
+    filter:blur(16px);
+}
+.atlas-ready .cell-art { background-image:var(--atlas); background-repeat:no-repeat; color:transparent }
+#game-map:not(.atlas-ready) #illustration { display:none }
+#cell-picture {
+    width:min(100%, 22vh); margin:0 auto;
+    clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+}
+#cell-picture::before { content:""; display:block; padding-top:115.8333% }
 .task-row:hover, #player-logout-button:hover, .map-tools button:hover { background:#ffe5a117; color:var(--gold) }
 button[aria-pressed=true] { color:var(--gold); background:#ebc3751f; box-shadow:inset 0 0 0 1px #ebc37588 }
 #game-map .completed { color:#91e6ba }
@@ -107,19 +119,20 @@ button[aria-pressed=true] { color:var(--gold); background:#ebc3751f; box-shadow:
 #game-map .rejected, #game-map .player-task-submit-error { color:#ffaea2 }
 #game-map .in-progress, #game-map .player-task-link { color:var(--gold) }
 #game-map .player-task-item, #game-map .player-list-item { background:none; border:0; padding:6px 0 }
-#game-map :is(.player-task-text,.player-task-submit-label,.player-list-name,.player-task-submitted-message,.task-list-message,.player-list-message,.player-task-dates) {
+#game-map .player-task-text, #game-map .player-task-submit-label, #game-map .player-list-name,
+#game-map .player-task-submitted-message, #game-map .task-list-message, #game-map .player-list-message, #game-map .player-task-dates {
     color:#e0e9f1; background:none; line-height:1.55;
 }
 #detail .player-task-title { font:bold 23px/1.15 Georgia,serif; color:var(--gold) }
 #detail .player-task-status { border:none; padding:0; background:none }
-#detail .player-task-submit-form { border-color:#e2c48260 }
+#detail .player-task-submit-form { background:none; border-color:#e2c48260 }
 #detail .player-task-url { background:#061c30; border:1px solid #77919f; color:white; width:100%; min-width:0 }
 #detail .player-task-submit-button {
     background:linear-gradient(#ffe8af,#e9b856); color:#38250b;
     font-size:13px; padding:10px 4px; border:1px solid var(--gold); border-radius:7px; height:auto;
 }
 #illustration summary { cursor:pointer; color:var(--gold); font-size:12px; margin-bottom:6px }
-#illustration img { width:100%; max-height:24vh; object-fit:contain; border-radius:6px }
+
 .map-tools { display:flex; left:50%; transform:translateX(-50%); bottom:12px; padding:4px; white-space:nowrap }
 .map-tools button { padding:8px 12px; border-radius:6px; font-weight:600 }
 #player-move-overlay > div, #player-color-window { background:var(--night) !important; border:1px solid var(--edge) !important }
@@ -134,3 +147,11 @@ button[aria-pressed=true] { color:var(--gold); background:#ebc3751f; box-shadow:
 @media (prefers-reduced-motion:reduce) {
     #player-profile-window, #detail, #game-map .hex-cell { transition:none }
 }
+.player-task-text { margin:10px 0 }
+.player-task-url::placeholder { color:#b5c5d6 }
+.player-task-submit-error:empty { display:none }
+.player-task-submit-form > * + * { margin-top:7px }
+@supports (gap:1px) {
+    #detail .player-task-submit-form { gap:0 }
+}
+#player-profile-window:not(.visible), #detail:not(.visible) { pointer-events:none }

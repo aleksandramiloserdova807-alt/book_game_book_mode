@@ -15,20 +15,21 @@
 
     <main id="game-map">
 
-        <!-- Optional artwork: full SVG viewBox background and numbered cell previews. -->
-        <div id="map-frame" data-art="" data-tiles=""></div>
+        <!-- Same coordinate system as 216.svg. Cell atlas in row-major order. -->
+        <div id="map-frame" data-art="{{ url_for('static', filename='art/map.webp') }}"
+             data-tiles="{{ url_for('static', filename='art/cells.webp') }}"></div>
         <h1 class="book-title">✦ Книжные странствия ✦</h1>
         <button id="detail-toggle" aria-controls="detail" aria-expanded="false">Задание</button>
         <aside id="detail">
             <details id="illustration" open>
                 <summary>Иллюстрация</summary>
-                <img alt="">
+                <div id="cell-picture" role="img"></div>
             </details>
             <div id="task-card"></div>
         </aside>
         <nav class="map-tools" aria-label="Управление картой">
             <button id="home-cell">Моя сота</button>
-            <button id="zoom-out" aria-label="Уменьшить">−</button>
+            <button id="zoom-out" aria-label="Уменьшить">-</button>
             <button id="zoom-reset" aria-label="Сбросить масштаб">100%</button>
             <button id="zoom-in" aria-label="Увеличить">+</button>
             <button id="grid" aria-pressed="false">Сетка</button>

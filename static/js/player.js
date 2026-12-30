@@ -72,23 +72,18 @@ document.addEventListener("DOMContentLoaded", function () {
     // ============================================================
     const byId = id => document.getElementById(id);
     const art = mapFrame.dataset.art;
-    const tiles = mapFrame.dataset.tiles;
-    // 18 × 12 equal slots. Only load the atlas when the player has tasks.
-    const atlas = new Image();
+    // CSS percentages place the preview within the image minus the visible tile.
+    // Reuse the map's own SVG centers, including the offset of every second row.
     function paintCell(node, id) {
-        const cell = hexagons.get(id);
-        if (!tiles || !cell) return;
-        const x = (Number(cell.dataset.column) - 1) / (columns - 1);
-        const y = (Number(cell.dataset.row) - 1) / (rows - 1);
+        const center = cellCenters.get(id);
+        node.classList.toggle("cell-art", Boolean(center));
+        if (!center) return;
+        const x = (center.x - hexWidth / 2) / (mapWidth - hexWidth);
+        const y = (center.y - hexHeight / 2) / (mapHeight - hexHeight);
         node.style.backgroundPosition = (100 * x) + "% " + (100 * y) + "%";
-        node.style.backgroundSize = (100 * columns) + "% " + (100 * rows) + "%";
-        node.classList.add("cell-art");
-        if (!atlas.src) atlas.src = tiles;
+        node.style.backgroundSize = (100 * mapWidth / hexWidth) + "% " +
+            (100 * mapHeight / hexHeight) + "%";
     }
-    atlas.onload = () => {
-        map.style.setProperty("--atlas", 'url("' + tiles + '")');
-        map.classList.add("atlas-ready");
-    };
     const compact = matchMedia("(max-width: 850px)");
     const grid = byId("grid");
 
@@ -131,6 +126,7 @@ document.addEventListener("DOMContentLoaded", function () {
         image.setAttribute("preserveAspectRatio", "none");
         image.addEventListener("error", () => setGrid(true));
         image.addEventListener("load", () => {
+            map.classList.add("map-ready");
             map.style.setProperty("--landscape", 'url("' + art + '")');
         });
         svg.appendChild(image);
@@ -902,7 +898,7 @@ document.addEventListener("DOMContentLoaded", function () {
         detailButton.textContent = "Задание · Сота " + selectedId;
         if (open) showDetail(true);
         const illustration = byId("illustration");
-        illustration.hidden = !tiles || !hexagons.has(selectedId);
+        illustration.hidden = !art || !hexagons.has(selectedId);
         const picture = byId("cell-picture");
         picture.setAttribute("aria-label", "Сота " + selectedId);
         paintCell(picture, selectedId);

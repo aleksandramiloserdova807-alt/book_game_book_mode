@@ -33,8 +33,8 @@ CREDENTIALS_JSON = os.environ.get(
 
 SPREADSHEET_ID = "198xm5KrUsmvhweVEzz_ka487uVrxTMrq2WpEQapCPQk"
 
-MAP_COLUMNS = 27
-MAP_ROWS = 18
+MAP_COLUMNS = 18
+MAP_ROWS = 12
 
 CONNECTION_ATTEMPTS = 3
 CONNECTION_RETRY_DELAY = 2
@@ -475,6 +475,7 @@ def load_player_tasks(player_id):
     # Создаём словарь текстов заданий по Cell_ID
 
     cell_tasks = {}
+    cell_titles = {}
 
     for record in cell_records:
 
@@ -483,6 +484,7 @@ def load_player_tasks(player_id):
         )
 
         if cell_id:
+            cell_titles[cell_id] = str(record.get("Название задания") or "").strip()
             cell_tasks[cell_id] = str(
                 record.get("Задание", "")
             ).strip()
@@ -554,6 +556,7 @@ def load_player_tasks(player_id):
 
         tasks.append({
             "cell_id": cell_id,
+            "task_title": cell_titles.get(cell_id, ""),
             "task_text": cell_tasks.get(cell_id, ""),
             "task_url": task_url,
             "accepted_date": accepted_date,
@@ -1285,4 +1288,5 @@ def submit_player_task(player_id, cell_id, task_url):
     raise ValueError(
         "Задание для этой клетки не найдено. Сначала выберите клетку."
     )
+
 

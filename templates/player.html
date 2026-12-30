@@ -9,15 +9,33 @@
 
     <link rel="stylesheet"
           href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/journey.css') }}">
 </head>
 <body>
 
     <main id="game-map">
 
-        <div id="map-frame"></div>
+        <!-- Optional artwork: full SVG viewBox background and numbered cell previews. -->
+        <div id="map-frame" data-art="" data-tiles=""></div>
+        <h1 class="book-title">✦ Книжные странствия ✦</h1>
+        <button id="detail-toggle" aria-controls="detail" aria-expanded="false">Задание</button>
+        <aside id="detail">
+            <details id="illustration" open>
+                <summary>Иллюстрация</summary>
+                <img alt="">
+            </details>
+            <div id="task-card"></div>
+        </aside>
+        <nav class="map-tools" aria-label="Управление картой">
+            <button id="home-cell">Моя сота</button>
+            <button id="zoom-out" aria-label="Уменьшить">−</button>
+            <button id="zoom-reset" aria-label="Сбросить масштаб">100%</button>
+            <button id="zoom-in" aria-label="Увеличить">+</button>
+            <button id="grid" aria-pressed="false">Сетка</button>
+        </nav>
 
         <!-- Кнопка профиля игрока -->
-        <button id="player-profile-button" type="button">
+        <button id="player-profile-button" aria-controls="player-profile-window" aria-expanded="false" type="button">
 
             <span class="player-profile-name">
                 {{ session.get('player_name', 'Игрок') }}
@@ -33,22 +51,12 @@
             <!-- Основные вкладки -->
             <div class="player-profile-tabs">
 
-                <button class="player-profile-main-tab active"
-                        data-main-tab="masters"
-                        type="button">
-                    Мастера
-                </button>
-
-                <button class="player-profile-main-tab"
-                        data-main-tab="tasks"
-                        type="button">
-                    Задания
-                </button>
-
+                <button class="player-profile-main-tab active" data-main-tab="tasks">Задания</button>
+                <button class="player-profile-main-tab" data-main-tab="masters">Мастера</button>
             </div>
 
             <!-- Список мастеров -->
-            <div class="player-profile-main-panel active"
+            <div class="player-profile-main-panel"
                  data-main-panel="masters">
 
                 <div class="player-list-message">
@@ -58,7 +66,7 @@
             </div>
 
             <!-- Список заданий -->
-            <div class="player-profile-main-panel"
+            <div class="player-profile-main-panel active"
                  data-main-panel="tasks">
 
                 <div class="player-task-list">
@@ -121,3 +129,4 @@
 
 </body>
 </html>
+

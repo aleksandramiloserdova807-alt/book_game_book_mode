@@ -70,48 +70,11 @@ document.addEventListener("DOMContentLoaded", function () {
     const mapHeight = contentHeight + paddingY * 2;
 
     // ============================================================
-    // ПРЕЖНИЕ РАЗМЕРЫ РАМКИ
-    // ============================================================
-
-    const referenceColumns = 30;
-    const referenceRows = 20;
-
-    const referenceContentWidth =
-        referenceColumns * hexWidth + hexWidth / 2;
-
-    const referenceContentHeight =
-        (referenceRows - 1) * radius * 1.5 + hexHeight;
-
-    const referenceMapWidth =
-        referenceContentWidth + paddingX * 2;
-
-    const referenceMapHeight =
-        referenceContentHeight + paddingY * 2;
-
-    // ============================================================
-    // РАЗМЕР НЕПОДВИЖНОЙ РАМКИ
-    // ============================================================
-
-    function updateFrameSize() {
-
-        const availableWidth = Math.max(100, window.innerWidth - 32);
-        const availableHeight = Math.max(100, window.innerHeight - 32);
-
-        const scale = Math.min(
-            availableWidth / referenceMapWidth,
-            availableHeight / referenceMapHeight
-        );
-
-        mapFrame.style.width = `${referenceMapWidth * scale}px`;
-        mapFrame.style.height = `${referenceMapHeight * scale}px`;
-    }
-
-    updateFrameSize();
-    window.addEventListener("resize", updateFrameSize);
-
-    // ============================================================
-    // СОЗДАНИЕ SVG
-    // ============================================================
+    const byId = id => document.getElementById(id);
+    const art = mapFrame.dataset.art;
+    const tiles = mapFrame.dataset.tiles;
+    const compact = matchMedia("(max-width: 850px)");
+    const grid = byId("grid");
 
     const svg = document.createElementNS(svgNS, "svg");
 
@@ -144,7 +107,26 @@ document.addEventListener("DOMContentLoaded", function () {
     const directionLayer = document.createElementNS(svgNS, "g");
     const playerLayer = document.createElementNS(svgNS, "g");
 
+    if (art) {
+        const image = document.createElementNS(svgNS, "image");
+        image.setAttribute("href", art);
+        image.setAttribute("width", mapWidth);
+        image.setAttribute("height", mapHeight);
+        image.setAttribute("preserveAspectRatio", "none");
+        image.addEventListener("error", () => setGrid(true));
+        svg.appendChild(image);
+    }
+    function setGrid(enabled) {
+        svg.classList.toggle("show-grid", enabled);
+        grid.setAttribute("aria-pressed", String(enabled));
+    }
+    setGrid(!art);
+    grid.onclick = () => setGrid(!svg.classList.contains("show-grid"));
+
+    const trail = document.createElementNS(svgNS, "g");
+    trail.style.pointerEvents = directionLayer.style.pointerEvents = playerLayer.style.pointerEvents = "none";
     svg.appendChild(mapLayer);
+    svg.appendChild(trail);
     svg.appendChild(directionLayer);
     svg.appendChild(playerLayer);
 
@@ -154,7 +136,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const cellCenters = new Map();
 
     // ============================================================
-    // ПОСТРОЕНИЕ 600 КЛЕТОК
+    // ПОСТРОЕНИЕ СОТ
     // ============================================================
 
     for (let row = 0; row < rows; row++) {
@@ -199,6 +181,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     mapLayer.appendChild(fragment);
+    mapFrame.appendChild(svg);
 
     // ============================================================
     // МАСШТАБ И ПОЛОЖЕНИЕ КАРТЫ
@@ -223,6 +206,7 @@ document.addEventListener("DOMContentLoaded", function () {
     function updateViewBox() {
 
         limitView();
+        byId("zoom-reset").textContent = Math.round(mapWidth / view.width * 100) + "%";
 
         svg.setAttribute(
             "viewBox",
@@ -269,9 +253,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
         event.preventDefault();
 
-        const anchor = mouseToSvg(event);
-        const zoomFactor = event.deltaY < 0 ? 0.9 : 1.1;
+        zoomAt(mouseToSvg(event), event.deltaY < 0 ? 0.9 : 1.1);
+    }, { passive: false });
 
+    function zoomAt(anchor, zoomFactor) {
         const newWidth = Math.min(
             maxWidth,
             Math.max(minWidth, view.width * zoomFactor)
@@ -291,7 +276,20 @@ document.addEventListener("DOMContentLoaded", function () {
 
         updateViewBox();
 
-    }, { passive: false });
+    }
+
+    const middle = () => ({x: view.x + view.width / 2, y: view.y + view.height / 2});
+    byId("zoom-in").onclick = () => zoomAt(middle(), 0.8);
+    byId("zoom-out").onclick = () => zoomAt(middle(), 1.25);
+    byId("zoom-reset").onclick = () => zoomAt(middle(), 12);
+    byId("home-cell").onclick = () => {
+        const center = cellCenters.get(currentCellId);
+        if (!center) return zoomAt(middle(), 12);
+        zoomAt(middle(), Math.min(1, mapWidth / (view.width * 2)));
+        view.x = center.x - view.width / 2;
+        view.y = center.y - view.height / 2;
+        updateViewBox();
+    };
 
     // ============================================================
     // ПЕРЕМЕЩЕНИЕ КАРТЫ
@@ -312,6 +310,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         if (event.button !== 0) return;
 
+        if (event.target.matches(".hex-cell")) event.target.classList.add("pressed");
         dragging = true;
         hasDragged = false;
 
@@ -336,7 +335,10 @@ document.addEventListener("DOMContentLoaded", function () {
             event.clientY - startY
         );
 
-        if (distance > 5) hasDragged = true;
+        if (distance > 5 && !hasDragged) {
+            hasDragged = true;
+            svg.querySelector(".pressed")?.classList.remove("pressed");
+        }
         if (!hasDragged) return;
 
         const deltaX = (event.clientX - startX) / dragScale;
@@ -350,6 +352,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function stopDragging() {
 
+        svg.querySelector(".pressed")?.classList.remove("pressed");
         dragging = false;
         svg.classList.remove("dragging");
     }
@@ -535,6 +538,7 @@ document.addEventListener("DOMContentLoaded", function () {
             }
         });
 
+        drawTrail();
         renderAvailableDirections();
         renderPlayerMarker();
     }
@@ -542,6 +546,36 @@ document.addEventListener("DOMContentLoaded", function () {
     // ============================================================
     // МАРКЕР ИГРОКА
     // ============================================================
+
+    function drawTrail() {
+        trail.replaceChildren();
+        const points = playerPath.map(step => cellCenters.get(String(step.cell_id))).filter(Boolean);
+        function shape(tag, attrs) {
+            const node = document.createElementNS(svgNS, tag);
+            for (const [k,v] of Object.entries(attrs)) node.setAttribute(k, v);
+            trail.append(node);
+            return node;
+        }
+        if (points.length > 1) {
+            const coords = points.map(p => p.x + "," + p.y).join(" ");
+            for (const [stroke, width] of [["#102940", 7], ["#ffe2a0", 3]]) {
+                shape("polyline", {points: coords, fill: "none", stroke, "stroke-width": width});
+            }
+        }
+        for (const task of playerTasks) {
+            const id = String(task.cell_id);
+            const center = cellCenters.get(id);
+            if (!center) continue;
+            const state = taskState(task);
+            if (state === "in-progress" && id === currentCellId) continue;
+            const x = center.x + (id === currentCellId ? 15 : 0);
+            const y = center.y - (id === currentCellId ? 15 : 0);
+            const [fill, icon] = {completed:["#106552","✓"], pending:["#285382","◷"],
+                rejected:["#903d43","!"], "in-progress":["#634818","✎"]}[state];
+            shape("circle", {cx:x, cy:y, r:13, fill, stroke:"#ffe8ad", "stroke-width":2});
+            shape("text", {x, y:y+6, fill:"white", "text-anchor":"middle", "font-size":18}).textContent = icon;
+        }
+    }
 
     function renderPlayerMarker() {
 
@@ -773,172 +807,207 @@ document.addEventListener("DOMContentLoaded", function () {
     // ОТРИСОВКА ЛИЧНЫХ ЗАДАНИЙ
     // ============================================================
 
+    const detail = byId("detail");
+    const detailButton = byId("detail-toggle");
+    const card = byId("task-card");
+    const drafts = new Map();
+    let selectedId = null;
+
+    function panel(button, box, open) {
+        button.setAttribute("aria-expanded", String(open));
+        box.classList.toggle("visible", open);
+    }
+    function showDetail(open) {
+        panel(detailButton, detail, open);
+        if (open && compact.matches) panel(profileButton, profileWindow, false);
+    }
+    detailButton.onclick = () => showDetail(!detail.classList.contains("visible"));
+    panel(profileButton, profileWindow, !compact.matches);
+    function taskState(task) {
+        if (isTrueFlag(task.rejected)) return "rejected";
+        if (!isTrueFlag(task.submitted)) return "in-progress";
+        return isTrueFlag(task.accepted) ? "completed" : "pending";
+    }
+
     function renderTasks(tasks) {
-
-        if (!tasksPanel) return;
-
-        tasksPanel.replaceChildren();
-
         const list = document.createElement("div");
         list.className = "player-task-list";
-
+        tasksPanel.replaceChildren(list);
+        detailButton.hidden = !tasks.length;
         if (!tasks.length) {
-
-            const emptyMessage = document.createElement("div");
-
-            emptyMessage.className = "task-list-message";
-            emptyMessage.textContent = "Пока что нет заданий.";
-
-            list.appendChild(emptyMessage);
-            tasksPanel.appendChild(list);
-
+            list.textContent = "Выберите стартовую соту на карте.";
+            showDetail(false);
             return;
         }
-
-        tasks.forEach(function (task) {
-
-            const item = document.createElement("div");
-            item.className = "player-task-item";
-
-            const isCurrentTask =
-                currentCellId !== null &&
-                String(task.cell_id) === String(currentCellId);
-
-            const title = document.createElement("div");
-            title.className = "player-task-title";
-            title.textContent = `Клетка № ${task.cell_id}`;
-
-            item.appendChild(title);
-
-            const taskText = document.createElement("div");
-            taskText.className = "player-task-text";
-            taskText.textContent =
-                task.task_text || "Текст задания отсутствует.";
-
-            item.appendChild(taskText);
-
-            if (task.task_url) {
-
-                const link = document.createElement("a");
-
-                link.className = "player-task-link";
-                link.href = task.task_url;
-                link.target = "_blank";
-                link.rel = "noopener noreferrer";
-                link.textContent = "Открыть отправленную ссылку";
-
-                item.appendChild(link);
+        const firstLoad = selectedId === null;
+        for (const task of tasks) {
+            const id = String(task.cell_id);
+            const row = document.createElement("button");
+            row.className = "task-row";
+            row.dataset.cell = id;
+            const thumb = document.createElement("span");
+            thumb.className = "thumb";
+            thumb.textContent = id;
+            if (tiles) {
+                const picture = new Image();
+                picture.alt = "";
+                picture.onload = () => thumb.replaceChildren(picture);
+                picture.src = tiles + encodeURIComponent(id) + ".webp";
             }
-
-            const dates = document.createElement("div");
-            dates.className = "player-task-dates";
-
-            if (task.accepted_date) {
-
-                const acceptedDate = document.createElement("div");
-                acceptedDate.textContent =
-                    `Дата принятия: ${task.accepted_date}`;
-
-                dates.appendChild(acceptedDate);
-            }
-
-            if (task.submitted_date) {
-
-                const submittedDate = document.createElement("div");
-                submittedDate.textContent =
-                    `Дата сдачи: ${task.submitted_date}`;
-
-                dates.appendChild(submittedDate);
-            }
-
-            if (dates.childElementCount > 0) {
-                item.appendChild(dates);
-            }
-
-            const status = document.createElement("div");
-
-            status.className = "player-task-status";
+            const name = document.createElement("strong");
+            name.textContent = task.task_title || "Сота " + id;
+            const status = document.createElement("small");
+            status.className = taskState(task);
             status.textContent = task.status || "В работе";
+            row.append(thumb, name, status);
+            row.onclick = () => selectTask(task, true);
+            list.append(row);
+        }
+        selectTask(tasks.find(t => String(t.cell_id) === selectedId) || currentTask || tasks[0],
+            firstLoad && !compact.matches);
+    }
 
-            if (isTrueFlag(task.rejected)) {
-                status.classList.add("rejected");
-            } else if (isTrueFlag(task.accepted) && isTrueFlag(task.submitted)) {
-                status.classList.add("completed");
-            } else if (isTrueFlag(task.submitted)) {
-                status.classList.add("pending");
-            } else {
-                status.classList.add("in-progress");
-            }
+    function selectTask(task, open) {
+        selectedId = String(task.cell_id);
+        for (const row of tasksPanel.querySelectorAll(".task-row")) {
+            row.setAttribute("aria-pressed", String(row.dataset.cell === selectedId));
+        }
+        detailButton.textContent = "Задание · Сота " + selectedId;
+        if (open) showDetail(true);
+        const illustration = byId("illustration");
+        illustration.hidden = !tiles;
+        if (tiles) {
+            const img = illustration.querySelector("img");
+            img.onerror = () => { illustration.hidden = true; };
+            img.src = tiles + encodeURIComponent(selectedId) + ".webp";
+        }
+        const item = document.createElement("div");
+        item.className = "player-task-item";
+        card.replaceChildren(item);
+        detail.scrollTop = 0;
+        const title = document.createElement("div");
+        title.className = "player-task-title";
+        title.textContent = task.task_title || "Сота " + selectedId;
 
-            item.appendChild(status);
+        item.appendChild(title);
 
-            // ФОРМА ОТПРАВКИ ЗАДАНИЯ
+        const taskText = document.createElement("div");
+        taskText.className = "player-task-text";
+        taskText.textContent =
+            task.task_text || "Текст задания отсутствует.";
 
-            const submitted = isTrueFlag(task.submitted);
-            const accepted = isTrueFlag(task.accepted);
-            const rejected = isTrueFlag(task.rejected);
+        item.appendChild(taskText);
 
-            if (!submitted && !accepted && !rejected) {
+        if (/^https?:\/\//i.test(task.task_url)) {
 
-                const form = document.createElement("div");
-                form.className = "player-task-submit-form";
+            const link = document.createElement("a");
 
-                const label = document.createElement("div");
-                label.className = "player-task-submit-label";
-                label.textContent = "Ссылка на выполненное задание";
+            link.className = "player-task-link";
+            link.href = task.task_url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = "Открыть отправленную ссылку";
 
-                const input = document.createElement("input");
-                input.type = "url";
-                input.className = "player-task-url";
-                input.placeholder = "Вставьте ссылку";
-                input.value = rejected ? "" : (task.task_url || "");
+            item.appendChild(link);
+        }
 
-                const submitButton = document.createElement("button");
-                submitButton.type = "button";
-                submitButton.className = "player-task-submit-button";
-                submitButton.textContent = "Отправить";
+        const dates = document.createElement("div");
+        dates.className = "player-task-dates";
 
-                const error = document.createElement("div");
-                error.className = "player-task-submit-error";
+        if (task.accepted_date) {
 
-                form.appendChild(label);
-                form.appendChild(input);
-                form.appendChild(submitButton);
-                form.appendChild(error);
+            const acceptedDate = document.createElement("div");
+            acceptedDate.textContent =
+                `Дата принятия: ${task.accepted_date}`;
 
-                submitButton.addEventListener("click", function () {
+            dates.appendChild(acceptedDate);
+        }
 
-                    submitCurrentTask(
-                        String(task.cell_id),
-                        input,
-                        submitButton,
-                        error
-                    );
+        if (task.submitted_date) {
 
-                });
+            const submittedDate = document.createElement("div");
+            submittedDate.textContent =
+                `Дата сдачи: ${task.submitted_date}`;
 
-                item.appendChild(form);
+            dates.appendChild(submittedDate);
+        }
 
-            } else if (submitted) {
+        if (dates.childElementCount > 0) {
+            item.appendChild(dates);
+        }
 
-                const form = document.createElement("div");
-                form.className = "player-task-submit-form";
+        const status = document.createElement("div");
 
-                const submittedMessage = document.createElement("div");
-                submittedMessage.className = "player-task-submitted-message";
+        status.className = "player-task-status";
+        status.textContent = task.status || "В работе";
 
-                submittedMessage.textContent = accepted
-                    ? "Задание принято."
-                    : "Задание отправлено и ожидает проверки.";
+        status.classList.add(taskState(task));
+        title.after(status);
+        // ФОРМА ОТПРАВКИ ЗАДАНИЯ
 
-                form.appendChild(submittedMessage);
-                item.appendChild(form);
-            }
+        const submitted = isTrueFlag(task.submitted);
+        const accepted = isTrueFlag(task.accepted);
+        const rejected = isTrueFlag(task.rejected);
 
-            list.appendChild(item);
-        });
+        if (!submitted && !accepted && !rejected) {
 
-        tasksPanel.appendChild(list);
+            const form = document.createElement("div");
+            form.className = "player-task-submit-form";
+
+            const label = document.createElement("div");
+            label.className = "player-task-submit-label";
+            label.textContent = "Ссылка на выполненное задание";
+
+            const input = document.createElement("input");
+            input.type = "url";
+            input.className = "player-task-url";
+            input.placeholder = "Вставьте ссылку";
+            input.value = drafts.get(String(task.cell_id)) ?? (task.task_url || "");
+            input.setAttribute("aria-label", label.textContent);
+            input.oninput = () => drafts.set(String(task.cell_id), input.value);
+
+            const submitButton = document.createElement("button");
+            submitButton.type = "button";
+            submitButton.className = "player-task-submit-button";
+            submitButton.textContent = "Отправить на проверку";
+
+            const error = document.createElement("div");
+            error.className = "player-task-submit-error";
+
+            form.appendChild(label);
+            form.appendChild(input);
+            form.appendChild(submitButton);
+            form.appendChild(error);
+
+            submitButton.addEventListener("click", function () {
+
+                submitCurrentTask(
+                    String(task.cell_id),
+                    input,
+                    submitButton,
+                    error
+                );
+
+            });
+
+            item.appendChild(form);
+
+        } else if (submitted && !rejected) {
+
+            const form = document.createElement("div");
+            form.className = "player-task-submit-form";
+
+            const submittedMessage = document.createElement("div");
+            submittedMessage.className = "player-task-submitted-message";
+
+            submittedMessage.textContent = accepted
+                ? "Задание принято."
+                : "Задание отправлено и ожидает проверки.";
+
+            form.appendChild(submittedMessage);
+            item.appendChild(form);
+        }
+
     }
 
     // ============================================================
@@ -960,7 +1029,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         try {
-            new URL(taskUrl);
+            if (!["http:", "https:"].includes(new URL(taskUrl).protocol)) throw new Error();
         } catch {
             errorElement.textContent = "Введите корректную ссылку.";
             return;
@@ -982,6 +1051,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 })
             });
 
+            drafts.delete(cellId);
             tasksLoaded = false;
 
             await loadTasks(true);
@@ -995,7 +1065,7 @@ document.addEventListener("DOMContentLoaded", function () {
             errorElement.textContent = error.message;
 
             submitButton.disabled = false;
-            submitButton.textContent = "Отправить";
+            submitButton.textContent = "Отправить на проверку";
         }
     }
 
@@ -1177,27 +1247,9 @@ document.addEventListener("DOMContentLoaded", function () {
             target.getAttribute("data-cell-id")
         );
 
-        if (
-            currentCellId !== null &&
-            targetCellId === String(currentCellId)
-        ) {
-            if (!profileWindow.classList.contains("visible")) {
-                profileWindow.classList.add("visible");
-            }
-
-            switchProfileTab("tasks");
-            loadTasks();
-
-            return;
-        }
-
-        if (visitedCells.has(targetCellId)) {
-
-            openMoveDialog(
-                targetCellId,
-                "Вы уже посещали эту клетку."
-            );
-
+        if (targetCellId === currentCellId || visitedCells.has(targetCellId)) {
+            const task = playerTasks.find(t => String(t.cell_id) === targetCellId);
+            if (task) selectTask(task, true);
             return;
         }
 
@@ -1267,6 +1319,7 @@ document.addEventListener("DOMContentLoaded", function () {
             await loadTasks(true);
 
             switchProfileTab("tasks");
+            if (currentTask) selectTask(currentTask, true);
 
         } catch (error) {
 
@@ -1405,7 +1458,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         if (selectedTab === "tasks") {
-            loadTasks(true);
+            loadTasks();
         }
     }
 
@@ -1426,7 +1479,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
             event.stopPropagation();
 
-            profileWindow.classList.toggle("visible");
+            panel(profileButton, profileWindow, !profileWindow.classList.contains("visible"));
+            if (compact.matches) showDetail(false);
 
             if (!profileWindow.classList.contains("visible")) {
                 return;
@@ -1443,16 +1497,6 @@ document.addEventListener("DOMContentLoaded", function () {
             }
         });
 
-        document.addEventListener("click", function (event) {
-
-            if (
-                !profileWindow.contains(event.target) &&
-                !profileButton.contains(event.target) &&
-                !colorOverlay.contains(event.target)
-            ) {
-                profileWindow.classList.remove("visible");
-            }
-        });
     }
 
     // ============================================================
@@ -1697,6 +1741,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
         } catch (error) {
 
+            tasksPanel.textContent = error.message;
+            panel(profileButton, profileWindow, true);
             console.error("Ошибка инициализации игрока:", error);
         }
     }
@@ -1704,3 +1750,4 @@ document.addEventListener("DOMContentLoaded", function () {
     initializePlayer();
 
 });
+

@@ -905,7 +905,7 @@ def get_cell(column, row):
             "error": "Требуется авторизация."
         }), 401
 
-    if not (1 <= column <= 30 and 1 <= row <= 20):
+    if not (1 <= column <= 27 and 1 <= row <= 18):
 
         return jsonify({
             "success": False,

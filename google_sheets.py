@@ -25,7 +25,7 @@ CREDENTIALS_FILE = Path(
 )
 
 # JSON авторизации из переменной окружения.
-# В Yandex Cloud будет передаваться через Lockbox.
+# В Yandex Cloud передаётся напрямую в настройках контейнера.
 
 CREDENTIALS_JSON = os.environ.get(
     "GOOGLE_SERVICE_ACCOUNT_JSON"
@@ -33,8 +33,8 @@ CREDENTIALS_JSON = os.environ.get(
 
 SPREADSHEET_ID = "198xm5KrUsmvhweVEzz_ka487uVrxTMrq2WpEQapCPQk"
 
-MAP_COLUMNS = 30
-MAP_ROWS = 20
+MAP_COLUMNS = 27
+MAP_ROWS = 18
 
 CONNECTION_ATTEMPTS = 3
 CONNECTION_RETRY_DELAY = 2

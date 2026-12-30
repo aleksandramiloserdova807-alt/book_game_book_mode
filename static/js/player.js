@@ -20,10 +20,10 @@ document.addEventListener("DOMContentLoaded", function () {
         return;
     }
 
-    const columns = 30;
-    const rows = 20;
+    const columns = 18;
+    const rows = 12;
 
-    const radius = 20;
+    const radius = 33.33;
     const hexWidth = Math.sqrt(3) * radius;
     const hexHeight = radius * 2;
 
@@ -63,12 +63,30 @@ document.addEventListener("DOMContentLoaded", function () {
     const contentWidth = columns * hexWidth + hexWidth / 2;
     const contentHeight = (rows - 1) * radius * 1.5 + hexHeight;
 
-    // Отступы по шесть размеров шестиугольника с каждой стороны.
-    const paddingX = hexWidth * 6;
-    const paddingY = hexHeight * 6;
+    const paddingX = Math.sqrt(3) * 20 * 6;
+    const paddingY = 40 * 6;
 
     const mapWidth = contentWidth + paddingX * 2;
     const mapHeight = contentHeight + paddingY * 2;
+
+    // ============================================================
+    // ПРЕЖНИЕ РАЗМЕРЫ РАМКИ
+    // ============================================================
+
+    const referenceColumns = 30;
+    const referenceRows = 20;
+
+    const referenceContentWidth =
+        referenceColumns * hexWidth + hexWidth / 2;
+
+    const referenceContentHeight =
+        (referenceRows - 1) * radius * 1.5 + hexHeight;
+
+    const referenceMapWidth =
+        referenceContentWidth + paddingX * 2;
+
+    const referenceMapHeight =
+        referenceContentHeight + paddingY * 2;
 
     // ============================================================
     // РАЗМЕР НЕПОДВИЖНОЙ РАМКИ
@@ -80,12 +98,12 @@ document.addEventListener("DOMContentLoaded", function () {
         const availableHeight = Math.max(100, window.innerHeight - 32);
 
         const scale = Math.min(
-            availableWidth / mapWidth,
-            availableHeight / mapHeight
+            availableWidth / referenceMapWidth,
+            availableHeight / referenceMapHeight
         );
 
-        mapFrame.style.width = `${mapWidth * scale}px`;
-        mapFrame.style.height = `${mapHeight * scale}px`;
+        mapFrame.style.width = `${referenceMapWidth * scale}px`;
+        mapFrame.style.height = `${referenceMapHeight * scale}px`;
     }
 
     updateFrameSize();
@@ -181,27 +199,6 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     mapLayer.appendChild(fragment);
-
-    // ============================================================
-    // РАМКА ВСЕЙ SVG-ОБЛАСТИ
-    // ============================================================
-
-    const mapBorder = document.createElementNS(svgNS, "rect");
-
-    mapBorder.setAttribute("x", 0);
-    mapBorder.setAttribute("y", 0);
-    mapBorder.setAttribute("width", mapWidth);
-    mapBorder.setAttribute("height", mapHeight);
-    mapBorder.setAttribute("fill", "none");
-    mapBorder.setAttribute("stroke", "#dedede");
-    mapBorder.setAttribute("stroke-width", "1.2");
-    mapBorder.setAttribute("vector-effect", "non-scaling-stroke");
-
-    svg.appendChild(mapBorder);
-
-    mapFrame.replaceChildren(svg);
-
-    console.log("Карта игрока создана: 600 ячеек");
 
     // ============================================================
     // МАСШТАБ И ПОЛОЖЕНИЕ КАРТЫ

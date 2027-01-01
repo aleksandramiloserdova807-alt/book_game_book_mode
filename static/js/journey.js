@@ -451,7 +451,7 @@ function watchMapPlayers(svg, centers) {
         const above = rect.top - tooltip.offsetHeight - 4;
         const fitsRight = right + tooltip.offsetWidth < innerWidth - 6;
         const side = fitsRight || left > 6;
-        const x = fitsRight && (!dot.previousElementSibling || left < 6) ? right : left;
+        const x = fitsRight && (!dot.nextElementSibling || left < 6) ? right : left;
         const y = side ? rect.top + rect.height / 2 - tooltip.offsetHeight / 2
             : (above > 6 ? above : rect.bottom + 4);
         tooltip.style.left = (side ? x : (innerWidth - tooltip.offsetWidth) / 2) + "px";
@@ -466,14 +466,14 @@ function watchMapPlayers(svg, centers) {
         dot.setAttribute("role", "button");
         dot.setAttribute("aria-label", "Сота " + id + ". " + people.map(p => p.name + ", ход " + p.order).join(". "));
         const circle = make("circle");
-        circle.setAttribute("r", grouped ? 8 : 7);
+        circle.setAttribute("r", grouped ? 6.5 : 5);
         circle.setAttribute("fill", grouped ? "#fff" : people[0].color);
         dot.append(circle);
         if (grouped) {
             const label = make("text");
             label.setAttribute("text-anchor", "middle");
-            label.setAttribute("y", "2.7");
-            label.setAttribute("font-size", Math.min(9, 23 / String(people.length).length / 1.5));
+            label.setAttribute("y", "2.4");
+            label.setAttribute("font-size", Math.min(8, 19 / (1 + String(people.length).length)));
             label.textContent = "+" + people.length;
             dot.append(label);
         }
@@ -509,8 +509,9 @@ function watchMapPlayers(svg, centers) {
             const group = make("g");
             group.dataset.state = JSON.stringify(people);
             group.dataset.cellId = id;
-            group.append(marker(id, people.slice(0, 1), x + 20, y + 9));
-            if (people.length > 1) group.append(marker(id, people.slice(1), x + 6, y + 20));
+            const offset = people.length > 1 ? 8.5 : 0;
+            group.append(marker(id, people.slice(0, 1), x - offset, y - 20));
+            if (people.length > 1) group.append(marker(id, people.slice(1), x + offset, y - 20));
             layer.append(group);
             drawn.set(id, group);
         }

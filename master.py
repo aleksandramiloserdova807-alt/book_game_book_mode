@@ -16,6 +16,7 @@ from flask import (
 from google_sheets import (
     MAP_COLUMNS, MAP_ROWS,
     load_cells,
+    assignment,
     load_master_players,
     get_worksheets,
     normalize_player_id,
@@ -211,18 +212,7 @@ def get_rejected_tasks():
                 player_name or f"Игрок {player_id}"
             )
 
-        cell_tasks = {}
-
-        for cell in cells:
-
-            cell_id = normalize_player_id(
-                cell.get("cell_id", "")
-            )
-
-            if cell_id:
-                cell_tasks[cell_id] = str(
-                    cell.get("task", "")
-                ).strip()
+        cell_tasks = {normalize_player_id(c["cell_id"]): c for c in cells}
 
         rejected_tasks = []
 
@@ -264,10 +254,7 @@ def get_rejected_tasks():
 
                 "cell_id": cell_id,
 
-                "task": cell_tasks.get(
-                    cell_id,
-                    "Текст задания не найден."
-                ),
+                "task": assignment(cell_tasks.get(cell_id), str(record.get("Вариант") or "")),
 
                 "task_url": task_url,
 
@@ -343,18 +330,7 @@ def get_pending_tasks():
                 player_name or f"Игрок {player_id}"
             )
 
-        cell_tasks = {}
-
-        for cell in cells:
-
-            cell_id = normalize_player_id(
-                cell.get("cell_id", "")
-            )
-
-            if cell_id:
-                cell_tasks[cell_id] = str(
-                    cell.get("task", "")
-                ).strip()
+        cell_tasks = {normalize_player_id(c["cell_id"]): c for c in cells}
 
         pending_tasks = []
 
@@ -407,10 +383,7 @@ def get_pending_tasks():
 
                 "cell_id": cell_id,
 
-                "task": cell_tasks.get(
-                    cell_id,
-                    "Текст задания не найден."
-                ),
+                "task": assignment(cell_tasks.get(cell_id), str(record.get("Вариант") or "")),
 
                 "task_url": task_url,
 

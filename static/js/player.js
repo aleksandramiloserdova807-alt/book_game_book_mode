@@ -32,6 +32,9 @@ document.addEventListener("DOMContentLoaded", function () {
     let visitedCells = new Set();
 
     let pathLoaded = false;
+    let starts = new Set();
+    let finishes = new Set();
+    let choices = {};
 
     let pendingCellId = null;
 
@@ -97,6 +100,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function areCellsNeighborsClient(currentId, targetId) {
 
+        if (finishes.has(String(currentId))) return false;
         const currentHexagon = hexagons.get(String(currentId));
         const targetHexagon = hexagons.get(String(targetId));
 
@@ -141,8 +145,10 @@ document.addEventListener("DOMContentLoaded", function () {
                 "available-cell"
             );
 
+            const eligible = currentCellId === null && starts.has(cellId);
+            hexagon.classList.toggle("start-cell", eligible);
             if (currentCellId === null) {
-                hexagon.style.fill = "#ffffff";
+                hexagon.style.setProperty("--start-color", currentPlayerColor || "#ffdd7d");
                 return;
             }
 
@@ -320,6 +326,9 @@ document.addEventListener("DOMContentLoaded", function () {
     // ============================================================
 
     function applyPlayerState(data) {
+        starts = new Set(data.starts || []);
+        finishes = new Set(data.finishes || []);
+        choices = data.choices || {};
         playerPath = data.path || [];
         currentCellId = data.current_cell_id == null ? null : String(data.current_cell_id);
         visitedCells = new Set((data.visited_cells || []).map(String));
@@ -771,6 +780,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
     moveWindow.appendChild(moveTitle);
     moveWindow.appendChild(moveDescription);
+    const variants = document.createElement("section");
+    variants.className = "move-variants";
+    moveWindow.appendChild(variants);
     moveWindow.appendChild(moveError);
     moveWindow.appendChild(moveActions);
 
@@ -779,6 +791,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function openMoveDialog(cellId, errorMessage = "") {
 
+        variants.replaceChildren();
         pendingCellId = errorMessage ? null : String(cellId);
 
         moveError.textContent = errorMessage;
@@ -786,7 +799,7 @@ document.addEventListener("DOMContentLoaded", function () {
         if (errorMessage) {
 
             moveTitle.textContent = "Переход невозможен";
-            moveDescription.textContent = "Выберите другую клетку.";
+            moveDescription.textContent = "";
 
             moveConfirmButton.style.display = "none";
             moveCancelButton.textContent = "Закрыть";
@@ -798,6 +811,26 @@ document.addEventListener("DOMContentLoaded", function () {
             moveDescription.textContent =
                 `Вы действительно хотите перейти на клетку № ${cellId}?`;
 
+            if (finishes.has(cellId)) {
+                moveTitle.textContent = "Финиш · Сота " + cellId;
+                moveDescription.textContent = "После перехода на эту соту маршрут закончится. Перейти?";
+            }
+            if (choices[cellId]) {
+                moveTitle.textContent = "Сота " + cellId + " · Выберите задание";
+                moveDescription.textContent = "После перехода изменить выбор нельзя.";
+                for (const [id, text] of Object.entries(choices[cellId])) {
+                    const label = document.createElement("label");
+                    const radio = document.createElement("input");
+                    radio.type = "radio";
+                    radio.name = "variant";
+                    radio.value = id;
+                    radio.disabled = !text;
+                    const description = document.createElement("span");
+                    description.textContent = id + " · " + (text || "Задание недоступно");
+                    label.append(radio, description);
+                    variants.appendChild(label);
+                }
+            }
             moveConfirmButton.style.display = "block";
             moveCancelButton.textContent = "Передумать";
         }
@@ -856,7 +889,13 @@ document.addEventListener("DOMContentLoaded", function () {
 
         if (currentCellId === null) {
 
-            openMoveDialog(targetCellId);
+            openMoveDialog(targetCellId, starts.has(targetCellId) ? "" :
+                "До ближайшего финиша меньше 7 переходов. Выберите подсвеченную соту.");
+            return;
+        }
+
+        if (finishes.has(currentCellId)) {
+            openMoveDialog(targetCellId, "Вы уже достигли финиша.");
             return;
         }
 
@@ -890,6 +929,11 @@ document.addEventListener("DOMContentLoaded", function () {
     moveConfirmButton.addEventListener("click", async function () {
 
         if (!pendingCellId) return;
+        const variant = variants.querySelector("input:checked")?.value || "";
+        if (choices[pendingCellId] && !variant) {
+            moveError.textContent = "Выберите один из двух вариантов.";
+            return;
+        }
 
         moveConfirmButton.disabled = true;
         moveConfirmButton.textContent = "Сохранение...";
@@ -908,7 +952,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 method: "POST",
 
                 body: JSON.stringify({
-                    cell_id: pendingCellId
+                    cell_id: pendingCellId, variant
                 })
             });
 

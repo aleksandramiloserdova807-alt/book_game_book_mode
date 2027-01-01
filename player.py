@@ -365,7 +365,8 @@ def select_cell():
 
         result = select_player_start_cell(
             session["player_id"],
-            cell_id
+            cell_id,
+            data.get("variant", "")
         )
 
         return jsonify(result)
@@ -493,7 +494,8 @@ def move_player():
 
         result = move_player_to_cell(
             session["player_id"],
-            target_cell_id
+            target_cell_id,
+            data.get("variant", "")
         )
 
         return jsonify(result)

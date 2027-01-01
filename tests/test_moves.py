@@ -14,11 +14,11 @@ class FakeBook:
             "Пути": [["Player_ID", "Порядок", "Cell_ID", "Дата перехода"]],
             "Задания": [
                 ["Player_ID", "Cell_ID", "Ссылка на задание", "Дата принятия",
-                 "Дата сдачи", "Сдано", "Принято", "Отклонено"],
+                 "Дата сдачи", "Сдано", "Принято", "Отклонено", "Вариант"],
                 ["", "", "", "", "", "FALSE", "FALSE"]
             ],
-            "Клетки": [["Cell_ID", "Столбец", "Строка", "Задание"]] + [
-                [str(i + 1), str(i % 18 + 1), str(i // 18 + 1), f"Задание {i+1}"]
+            "Клетки": [["Cell_ID", "Столбец", "Строка", "Задание", "Задание 1", "Задание 2"]] + [
+                [str(i + 1), str(i % 18 + 1), str(i // 18 + 1), f"Задание {i+1}", "Первое", "Второе"]
                 for i in range(216)
             ]
         }
@@ -44,46 +44,79 @@ class MoveTests(unittest.TestCase):
         self.addCleanup(connection.stop)
 
     def test_move(self):
-        game.select_player_start_cell("3", "60")
+        game.select_player_start_cell("3", "181")
         self.assertEqual(len(self.book.rows["Задания"]), 2)
         self.book.rows["Задания"][1][5] = "TRUE"
-        result = game.move_player_to_cell("3", "61")
+        result = game.move_player_to_cell("3", "182")
         self.assertEqual(self.book.reads, 2)
         self.assertEqual([len(w["data"]) for w in self.book.writes], [2, 2])
-        self.assertEqual(result["visited_cells"], ["60", "61"])
-        self.assertEqual(result["tasks"][-1]["task_text"], "Задание 61")
-        self.assertEqual(result["current_cell_id"], "61")
+        self.assertEqual(result["visited_cells"], ["181", "182"])
+        self.assertEqual(result["tasks"][-1]["task_text"], "Задание 182")
+        self.assertEqual(result["current_cell_id"], "182")
         with self.assertRaises(ValueError):
-            game.move_player_to_cell("3", "61")
+            game.move_player_to_cell("3", "182")
         self.assertEqual(len(self.book.writes), 2)
 
     def test_validation_before_write(self):
-        game.select_player_start_cell("3", "60")
+        game.select_player_start_cell("3", "181")
         with self.assertRaises(ValueError):
-            game.move_player_to_cell("3", "61")
+            game.move_player_to_cell("3", "182")
         self.book.rows["Задания"][1][5] = "TRUE"
         with self.assertRaises(ValueError):
             game.move_player_to_cell("3", "216")
-        self.book.rows["Клетки"][61][3] = ""
+        self.book.rows["Клетки"][182][3] = ""
         with self.assertRaises(ValueError):
-            game.move_player_to_cell("3", "61")
+            game.move_player_to_cell("3", "182")
         self.assertEqual(len(self.book.writes), 1)
 
     def test_failure_does_not_retry_write(self):
         with patch.object(self.book, "values_batch_update", side_effect=TimeoutError) as write:
             with self.assertRaises(TimeoutError):
-                game.select_player_start_cell("3", "60")
+                game.select_player_start_cell("3", "181")
             write.assert_called_once()
             self.assertEqual(len(write.call_args.args[0]["data"]), 2)
 
     def test_read_failure(self):
         with patch.object(self.book, "values_batch_get", side_effect=TimeoutError):
             with self.assertRaises(TimeoutError):
-                game.select_player_start_cell("3", "60")
+                game.select_player_start_cell("3", "181")
         self.assertEqual(self.book.writes, [])
 
     def test_concurrent_start(self):
         with ThreadPoolExecutor(max_workers=2) as pool:
-            jobs = [pool.submit(game.select_player_start_cell, "3", "60") for _ in range(2)]
+            jobs = [pool.submit(game.select_player_start_cell, "3", "181") for _ in range(2)]
         self.assertEqual(sum(j.exception() is None for j in jobs), 1)
         self.assertEqual(len(self.book.writes), 1)
+
+    def test_starts(self):
+        state = game.player_state("3", game.read_game_tables())
+        self.assertEqual(state["starts"], "181 199 211 212 213 214 215 216".split())
+        for invalid in ("180", "182", "40", "210", "81"):
+            with self.assertRaises(ValueError):
+                game.select_player_start_cell("3", invalid)
+        self.assertFalse(self.book.writes)
+
+    def test_choice(self):
+        self.book.rows["Пути"].append(["3", 1, "80", ""])
+        self.book.rows["Задания"][1] = ["3", "80", "", "", "", True]
+        state = game.player_state("3", game.read_game_tables())
+        self.assertEqual(state["choices"]["81"], {"81.1": "Первое", "81.2": "Второе"})
+        for invalid in ("", "81.3", "23.1"):
+            with self.assertRaises(ValueError):
+                game.move_player_to_cell("3", "81", invalid)
+        self.assertFalse(self.book.writes)
+        result = game.move_player_to_cell("3", "81", "81.2")
+        self.assertEqual(result["current_cell_id"], "81")
+        self.assertEqual(result["task"], "Второе")
+        state = game.player_state("3", game.read_game_tables())
+        self.assertEqual(state["tasks"][-1]["variant"], "81.2")
+        self.assertEqual(state["tasks"][-1]["task_text"], "Второе")
+        self.assertEqual(game.assignment(game.load_cells(game.read_game_tables()["Клетки"][1])[80], "81.2"),
+                         "81.2 — Второе")
+
+    def test_finish(self):
+        self.book.rows["Пути"].append(["3", 1, "40", ""])
+        self.book.rows["Задания"][1] = ["3", "40", "", "", "", True]
+        with self.assertRaisesRegex(ValueError, "финиша"):
+            game.move_player_to_cell("3", "41")
+        self.assertFalse(self.book.writes)

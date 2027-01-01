@@ -36,6 +36,9 @@ SPREADSHEET_ID = "198xm5KrUsmvhweVEzz_ka487uVrxTMrq2WpEQapCPQk"
 
 MAP_COLUMNS = 18
 MAP_ROWS = 12
+FINISHES = frozenset("40 64 87 117 169".split())
+CHOICES = frozenset("23 50 81 93 105 133 172".split())
+MIN_MOVES = 7
 
 CONNECTION_ATTEMPTS = 3
 CONNECTION_RETRY_DELAY = 2
@@ -327,6 +330,22 @@ def load_master_players(current_player_id):
 # ЗАГРУЗКА КЛЕТОК
 # --------------------------------
 
+def variants(record):
+    cid = str(record["Cell_ID"]).strip()
+    if cid not in CHOICES:
+        return {}
+    return {f"{cid}.{i}": str(record.get(f"Задание {i}") or "").strip()
+            for i in (1, 2)}
+
+
+def assignment(cell, variant):
+    if not cell:
+        return "Текст задания не найден."
+    if variant:
+        return f"{variant} — " + cell["variants"].get(variant, "Текст задания не найден.")
+    return cell["original_task"]
+
+
 def load_cells(records=None):
     if records is None:
         records = get_worksheets()["cells"].get_all_records()
@@ -335,12 +354,17 @@ def load_cells(records=None):
 
     for record in records:
 
+        options = variants(record)
+        original = str(record.get("Задание") or "").strip()
         cells.append({
+            "original_task": original,
+            "variants": options,
             "cell_id": record["Cell_ID"],
             "column": record["Столбец"],
             "row": record["Строка"],
             "task_title": str(record.get("Название задания") or "").strip(),
-            "task": record.get("Задание", "")
+            "task": "\n\n".join(f"{key} — {value}" for key, value in options.items())
+                    if options else original
         })
 
     if len(cells) != MAP_COLUMNS * MAP_ROWS:
@@ -423,7 +447,20 @@ def player_state(player_id, tables):
     tasks = build_player_tasks(
         player_id, path, tables["Задания"][1], tables["Клетки"][1]
     )
-    return {**path, "tasks": tasks, "count": len(tasks)}
+    current = path["current_cell_id"]
+    choices = {}
+    starts = []
+    if current is None:
+        starts = sorted(start_cells(load_cells(tables["Клетки"][1])), key=int)
+    elif current not in FINISHES and tasks and tasks[-1]["submitted"]:
+        cells = load_cells(tables["Клетки"][1])
+        origin = next((c for c in cells if str(c["cell_id"]) == current), None)
+        if origin:
+            choices = {str(c["cell_id"]): c["variants"] for c in cells
+                       if c["variants"] and str(c["cell_id"]) not in path["visited_cells"]
+                       and are_cells_neighbors(origin, c)}
+    return {**path, "tasks": tasks, "count": len(tasks), "starts": starts,
+            "finishes": sorted(FINISHES), "choices": choices}
 
 
 def build_player_tasks(player_id, player_path, task_records, cell_records):
@@ -443,20 +480,7 @@ def build_player_tasks(player_id, player_path, task_records, cell_records):
 
     # Создаём словарь текстов заданий по Cell_ID
 
-    cell_tasks = {}
-    cell_titles = {}
-
-    for record in cell_records:
-
-        cell_id = normalize_player_id(
-            record.get("Cell_ID", "")
-        )
-
-        if cell_id:
-            cell_titles[cell_id] = str(record.get("Название задания") or "").strip()
-            cell_tasks[cell_id] = str(
-                record.get("Задание", "")
-            ).strip()
+    cell_tasks = {normalize_player_id(r["Cell_ID"]): r for r in cell_records}
 
     # Создаём словарь записей заданий игрока
 
@@ -523,10 +547,15 @@ def build_player_tasks(player_id, player_path, task_records, cell_records):
         else:
             status = "В работе"
 
+        source = cell_tasks.get(cell_id, {})
+        variant = str(record.get("Вариант") or "").strip()
+        title = str(source.get("Название задания") or "").strip()
         tasks.append({
             "cell_id": cell_id,
-            "task_title": cell_titles.get(cell_id, ""),
-            "task_text": cell_tasks.get(cell_id, ""),
+            "variant": variant,
+            "task_title": f"{variant} · {title or 'Сота ' + cell_id}" if variant else title,
+            "task_text": variants(source).get(variant, "") if variant and source
+                         else str(source.get("Задание") or "").strip(),
             "task_url": task_url,
             "accepted_date": accepted_date,
             "submitted_date": submitted_date,
@@ -840,12 +869,23 @@ def are_cells_neighbors(current_cell, target_cell):
 _move_lock = Lock()
 
 
-def select_player_start_cell(player_id, cell_id):
-    return save_move(player_id, cell_id, start=True)
+def start_cells(cells):
+    # Одновременный поиск в ширину от всех финишей. Исключаем расстояния 0–6.
+    remaining = {str(c["cell_id"]): c for c in cells}
+    frontier = [remaining.pop(cid) for cid in FINISHES]
+    for _ in range(MIN_MOVES - 1):
+        reached = [cid for cid, cell in remaining.items()
+                   if any(are_cells_neighbors(prev, cell) for prev in frontier)]
+        frontier = [remaining.pop(cid) for cid in reached]
+    return set(remaining)
 
 
-def move_player_to_cell(player_id, target_cell_id):
-    return save_move(player_id, target_cell_id, start=False)
+def select_player_start_cell(player_id, cell_id, variant=""):
+    return save_move(player_id, cell_id, start=True, variant=variant)
+
+
+def move_player_to_cell(player_id, target_cell_id, variant=""):
+    return save_move(player_id, target_cell_id, start=False, variant=variant)
 
 
 def validate_move(player_id, target_cell_id, player_path, task_records, cells):
@@ -855,6 +895,9 @@ def validate_move(player_id, target_cell_id, player_path, task_records, cells):
         raise ValueError(
             "Сначала выберите стартовую клетку."
         )
+
+    if current_cell_id in FINISHES:
+        raise ValueError("Вы уже достигли финиша.")
 
     # Проверяем, отправлено ли задание текущей клетки
 
@@ -940,7 +983,7 @@ def prepare_row(tables, name, record):
     }
 
 
-def save_move(player_id, cell_id, *, start):
+def save_move(player_id, cell_id, *, start, variant=""):
     player_id = normalize_player_id(player_id)
     cell_id = str(cell_id).strip()
     if not player_id or not cell_id:
@@ -960,7 +1003,14 @@ def save_move(player_id, cell_id, *, start):
         target = next((c for c in cells if str(c["cell_id"]).strip() == cell_id), None)
         if target is None:
             raise ValueError("Выбранная клетка не найдена.")
-        task_text = str(target.get("task") or "").strip()
+        if start and cell_id not in start_cells(cells):
+            raise ValueError("До ближайшего финиша должно быть не менее 7 переходов.")
+        options = target["variants"]
+        if options and (not isinstance(variant, str) or variant not in options):
+            raise ValueError("Выберите один из двух вариантов задания.")
+        if not options and variant:
+            raise ValueError("У этой соты нет вариантов задания.")
+        task_text = options[variant] if options else target["task"]
         if not task_text:
             raise ValueError(f"Для клетки {cell_id} не задан текст задания.")
 
@@ -978,10 +1028,14 @@ def save_move(player_id, cell_id, *, start):
             updates.append(prepare_row(tables, "Задания", {
                 "Player_ID": player_id, "Cell_ID": cell_id,
                 "Ссылка на задание": "", "Дата принятия": "", "Дата сдачи": "",
+                **({"Вариант": variant} if options else {}),
                 "Сдано": False, "Принято": False
             }))
         elif is_true_flag(existing.get("Сдано")):
             raise ValueError("Задание по этой клетке уже отправлено.")
+
+        elif options and str(existing.get("Вариант") or "") != variant:
+            raise ValueError("Для этой соты уже есть другая запись задания.")
 
         # Готовим ответ до записи. После неё чтений и повторных записей нет.
         result = {

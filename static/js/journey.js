@@ -66,13 +66,13 @@ function createJourneyMap(selectCellAtPointer, homeCell) {
     // ============================================================
     const byId = id => document.getElementById(id);
     const art = mapFrame.dataset.art;
-    // cut/tiles_216: шесть последовательных сот в каждом файле, без уменьшения.
+    // Atlas_216/Hexagons: шесть последовательных сот в каждом файле, без уменьшения.
     const stripWidth = 6;
     let lastStrip;
     function loadTile(id) {
         if (!art || !cellCenters.has(String(id))) return Promise.resolve(null);
         const index = Number(id) - 1;
-        const url = new URL("tiles/" + Math.floor(index / stripWidth) + ".webp",
+        const url = new URL("tiles/" + Math.floor(index / stripWidth) + ".webp?v=atlas920",
                             new URL(art, document.baseURI)).href;
         if (lastStrip?.url !== url) {
             const image = new Image();

@@ -32,7 +32,6 @@ document.addEventListener("DOMContentLoaded", function () {
     let visitedCells = new Set();
 
     let pathLoaded = false;
-    let pathLoading = false;
 
     let pendingCellId = null;
 
@@ -320,42 +319,14 @@ document.addEventListener("DOMContentLoaded", function () {
     // ЗАГРУЗКА МАРШРУТА
     // ============================================================
 
-    async function loadPlayerPath() {
-
-        if (pathLoading) return;
-
-        pathLoading = true;
-
-        try {
-
-            const data = await apiRequest("/api/player/path");
-
-            playerPath = data.path || [];
-
-            currentCellId =
-                data.current_cell_id !== null &&
-                    data.current_cell_id !== undefined
-                    ? String(data.current_cell_id)
-                    : null;
-
-            visitedCells = new Set(
-                (data.visited_cells || []).map(String)
-            );
-
-            pathLoaded = true;
-
-            renderPlayerPath();
-
-            console.log(
-                "Маршрут игрока загружен:",
-                playerPath.length,
-                "переходов"
-            );
-
-        } finally {
-
-            pathLoading = false;
-        }
+    function applyPlayerState(data) {
+        playerPath = data.path || [];
+        currentCellId = data.current_cell_id == null ? null : String(data.current_cell_id);
+        visitedCells = new Set((data.visited_cells || []).map(String));
+        playerTasks = data.tasks || [];
+        pathLoaded = tasksLoaded = true;
+        updateCurrentTask();
+        renderTasks(playerTasks);
     }
 
     // ============================================================
@@ -404,11 +375,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
             const data = await apiRequest("/api/player/tasks");
 
-            playerTasks = data.tasks || [];
-            tasksLoaded = true;
-
-            updateCurrentTask();
-            renderTasks(playerTasks);
+            applyPlayerState(data);
 
         } finally {
 
@@ -936,7 +903,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 ? "/api/player/select-cell"
                 : "/api/player/move";
 
-            await apiRequest(endpoint, {
+            const state = await apiRequest(endpoint, {
 
                 method: "POST",
 
@@ -947,10 +914,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
             closeMoveDialog();
 
-            tasksLoaded = false;
-
-            await loadPlayerPath();
-            await loadTasks(true);
+            applyPlayerState(state);
 
             switchProfileTab("tasks");
             if (currentTask) selectTask(currentTask, true);
@@ -1367,8 +1331,6 @@ document.addEventListener("DOMContentLoaded", function () {
         try {
 
             await initializePlayerColor();
-
-            await loadPlayerPath();
 
             await loadTasks(true);
 

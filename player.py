@@ -1,5 +1,7 @@
 import time
 
+from gspread.exceptions import APIError
+
 from flask import (
     Blueprint,
     render_template,
@@ -14,7 +16,8 @@ from flask import (
 from google_sheets import (
     load_cells,
     load_player_masters,
-    load_player_tasks,
+    player_state,
+    read_game_tables,
     load_player_color,
     save_player_color,
     load_player_path,
@@ -26,6 +29,21 @@ from google_sheets import (
 
 
 player_bp = Blueprint("player", __name__)
+
+
+@player_bp.errorhandler(APIError)
+def sheets_error(error):
+    if error.response.status_code == 429:
+        return jsonify({
+            "success": False,
+            "error": "Достигнут лимит Google Таблиц. Подождите минуту и обновите страницу."
+        }), 429, {"Retry-After": "60"}
+    current_app.logger.exception("Ошибка Google Таблиц")
+    return jsonify({
+        "success": False,
+        "error": "Ошибка Google Таблиц. Обновите страницу для проверки данных."
+    }), 502
+
 
 
 # --------------------------------
@@ -83,6 +101,9 @@ def get_player_color():
             "color": color
         })
 
+    except APIError:
+        raise
+
     except Exception:
         current_app.logger.exception(
             "Ошибка получения цвета участника"
@@ -129,6 +150,9 @@ def update_player_color():
             "color": saved_color
         })
 
+    except APIError:
+        raise
+
     except Exception:
 
         current_app.logger.exception(
@@ -165,6 +189,9 @@ def get_player_masters():
             "masters": masters
         })
 
+    except APIError:
+        raise
+
     except Exception:
 
         current_app.logger.exception(
@@ -193,15 +220,11 @@ def get_player_tasks():
 
     try:
 
-        tasks = load_player_tasks(
-            session["player_id"]
-        )
+        state = player_state(session["player_id"], read_game_tables())
+        return jsonify({"success": True, **state})
 
-        return jsonify({
-            "success": True,
-            "count": len(tasks),
-            "tasks": tasks
-        })
+    except APIError:
+        raise
 
     except Exception:
 
@@ -248,6 +271,9 @@ def get_player_cells():
             "cells": public_cells
         })
 
+    except APIError:
+        raise
+
     except Exception:
 
         current_app.logger.exception(
@@ -293,6 +319,9 @@ def get_player_path():
             "current_cell_id": player_path["current_cell_id"],
             "visited_cells": player_path["visited_cells"]
         })
+
+    except APIError:
+        raise
 
     except Exception:
         current_app.logger.exception(
@@ -347,6 +376,9 @@ def select_cell():
             "success": False,
             "error": str(error)
         }), 400
+
+    except APIError:
+        raise
 
     except Exception:
 
@@ -415,6 +447,9 @@ def submit_task():
             "error": str(error)
         }), 400
 
+    except APIError:
+        raise
+
     except Exception:
 
         current_app.logger.exception(
@@ -469,6 +504,9 @@ def move_player():
             "success": False,
             "error": str(error)
         }), 400
+
+    except APIError:
+        raise
 
     except Exception:
 

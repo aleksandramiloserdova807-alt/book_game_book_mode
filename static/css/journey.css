@@ -337,3 +337,43 @@ body.login-page {
     .tile-content section { margin:5px 0 }
     .tile-content button { min-height:32px; padding:4px 8px }
 }
+
+body.login-page { height:100%; min-height:0; overflow-y:auto }
+.login-form h1 { font-size:clamp(23px,6.6vw,30px); margin-bottom:9px; text-wrap:balance }
+.login-form h2 { font:600 16px Arial,sans-serif; text-align:center; color:var(--paper); margin:4px 0 }
+.account-switch, .vk-link, #game-map a.vk-link.player-list-name {
+    color:var(--gold); text-decoration:underline; text-underline-offset:3px;
+    text-decoration-color:#edcd8677; overflow-wrap:anywhere;
+}
+.account-switch { align-self:center; font-size:15px; margin-top:20px }
+.account-switch:hover, .vk-link:hover { text-decoration-color:currentColor }
+.registration-note, .roster-notice {
+    background:#163c48; color:#e7f8e9; padding:10px; margin:8px 0;
+    font:14px/1.45 Arial,sans-serif; border-radius:7px; overflow-wrap:anywhere;
+}
+.roster-tabs, .registration-row > div:last-child { display:flex; gap:5px; width:100% }
+.roster-tabs button, .registration-row button, .role-controls button {
+    color:var(--paper); background:#102a40; border:1px solid #ffffff36;
+    padding:9px 5px; font-size:12px; border-radius:6px; cursor:pointer;
+}
+.roster-tabs { padding:8px 0 }
+.roster-tabs button { flex:auto }
+.roster-tabs button[aria-pressed=true] { color:var(--gold); border-color:var(--gold) }
+#master-profile-window .registration-row {
+    display:block; min-height:auto; padding:12px 0; flex:none;
+}
+.registration-row > div:last-child { margin-top:9px }
+.registration-row button { flex:auto }
+.registration-row button:first-child, .role-controls button:enabled {
+    background:var(--gold); color:#132639; font-weight:bold;
+}
+.role-controls { margin:6px 0; color:var(--gold); font-size:13px }
+.role-controls summary { cursor:pointer }
+.role-controls select, .role-controls button { display:block; width:100%; margin-top:8px }
+.role-controls select { padding:7px; background:#0b2439; color:white; border:1px solid #ffffff40; border-radius:6px }
+.role-controls button:disabled { opacity:.5; cursor:default }
+.visitor-info a:focus-visible { outline:2px solid var(--gold) }
+
+a.visitor-dot { cursor:pointer }
+.roster-tabs button + button, .registration-row button + button { margin-left:5px }
+#master-profile-window .player-list-item { flex-shrink:0; height:auto }

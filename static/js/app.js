@@ -46,14 +46,13 @@ document.addEventListener("DOMContentLoaded", function () {
     let tasksLoaded = false;
     let tasksLoading = false;
 
-    let playersLoaded = false;
     let playersLoading = false;
 
     function toggleProfile(open) {
         profileWindow.classList.toggle("visible", open);
         profileButton.setAttribute("aria-expanded", String(open));
         if (open && compact.matches) toggleDetail(false);
-        if (open && !playersLoaded) loadPlayers();
+        if (open) loadPlayers();
     }
 
     function toggleDetail(open) {
@@ -124,7 +123,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const {card, task} = event.detail;
         card.prepend(cellLink(task));
     });
-    document.addEventListener("review-changed", () => { playersLoaded = false; });
+
     detailButton.onclick = () => toggleDetail(!detail.classList.contains("visible"));
     profileButton.onclick = () => toggleProfile(!profileWindow.classList.contains("visible"));
     document.addEventListener("keydown", event => {
@@ -136,9 +135,74 @@ document.addEventListener("DOMContentLoaded", function () {
     // ОТРИСОВКА СПИСКА ИГРОКОВ
     // --------------------------------
 
-    function renderPlayers(players) {
+    let waitingTab = false;
+    let saving = false;
 
+    async function managePlayer(player, action, message) {
+        if (saving) return;
+        if (action === "promote" && !confirm("Назначить мастером «" + player.name +
+            "»? Участник получит доступ к проверке заданий и одобрению заявок.")) return;
+        saving = true;
+        message.hidden = false;
+        message.textContent = "Сохранение…";
+        try {
+            const response = await fetch("/api/players/" + encodeURIComponent(player.player_id) + "/" + action,
+                {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"});
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.error || "Действие не выполнено.");
+            await loadPlayers(action === "promote" ? "Назначен мастер — " + player.name :
+                              "Заявка одобрена — " + player.name);
+        } catch (error) {
+            message.textContent = error.message;
+        } finally {
+            saving = false;
+        }
+    }
+
+    function renderPlayers(all, primary, notice) {
         playersPanel.replaceChildren();
+        const waiting = all.filter(p => !p.approved && !p.is_master);
+        const members = all.filter(p => p.approved || p.is_master);
+        const players = waitingTab ? waiting : members;
+        const tabs = document.createElement("div");
+        tabs.className = "roster-tabs";
+        for (const [label, pending] of [["Все игроки",false], ["Ждут одобрения (" + waiting.length + ")",true]]) {
+            const button = document.createElement("button");
+            button.textContent = label;
+            button.setAttribute("aria-pressed", String(waitingTab === pending));
+            button.onclick = () => {
+                if (saving) return;
+                waitingTab = pending;
+                loadPlayers();
+            };
+            tabs.append(button);
+        }
+        const message = document.createElement("div");
+        message.className = "roster-notice";
+        message.setAttribute("role","status");
+        message.hidden = !notice;
+        message.textContent = notice || "";
+        playersPanel.append(tabs, message);
+        if (waitingTab && primary) {
+            const candidates = members.filter(p => !p.is_master);
+            if (candidates.length) {
+                const controls = document.createElement("details");
+                controls.className = "role-controls";
+                const summary = document.createElement("summary");
+                summary.textContent = "Назначить мастера из игроков";
+                const select = document.createElement("select");
+                select.setAttribute("aria-label", "Выбрать игрока");
+                select.add(new Option("Выбрать игрока", ""));
+                candidates.forEach(p => select.add(new Option(p.name, p.player_id)));
+                const promote = document.createElement("button");
+                promote.textContent = "Назначить мастером";
+                promote.disabled = true;
+                select.onchange = () => promote.disabled = !select.value;
+                promote.onclick = () => managePlayer(candidates.find(p => p.player_id === select.value), "promote", message);
+                controls.append(summary, select, promote);
+                playersPanel.append(controls);
+            }
+        }
 
         const list = document.createElement("div");
         list.className = "player-list";
@@ -148,7 +212,7 @@ document.addEventListener("DOMContentLoaded", function () {
             const emptyMessage = document.createElement("div");
 
             emptyMessage.className = "player-list-empty";
-            emptyMessage.textContent = "Других игроков пока нет.";
+            emptyMessage.textContent = waitingTab ? "Новых заявок пока нет." : "Других игроков пока нет.";
 
             list.appendChild(emptyMessage);
             playersPanel.appendChild(list);
@@ -198,14 +262,30 @@ document.addEventListener("DOMContentLoaded", function () {
                 identity.appendChild(colorDot);
             }
 
-            const name = document.createElement("span");
-
-            name.className = "player-list-name";
-            name.textContent = player.name;
+            const name = profileName(player.name, player.vk);
+            name.classList.add("player-list-name");
 
             identity.appendChild(name);
 
             item.appendChild(identity);
+
+            if (waitingTab) {
+                item.classList.add("registration-row");
+                const actions = document.createElement("div");
+                const approve = document.createElement("button");
+                approve.textContent = "Одобрить";
+                approve.onclick = () => managePlayer(player, "approve", message);
+                actions.append(approve);
+                if (primary) {
+                    const promote = document.createElement("button");
+                    promote.textContent = "Сделать мастером";
+                    promote.onclick = () => managePlayer(player, "promote", message);
+                    actions.append(promote);
+                }
+                item.append(actions);
+                list.append(item);
+                return;
+            }
 
             // У мастеров счётчики не отображаются.
 
@@ -247,7 +327,7 @@ document.addEventListener("DOMContentLoaded", function () {
     // ЗАГРУЗКА СПИСКА ИГРОКОВ
     // --------------------------------
 
-    async function loadPlayers() {
+    async function loadPlayers(notice = "") {
 
         if (playersLoading) return;
 
@@ -275,9 +355,9 @@ document.addEventListener("DOMContentLoaded", function () {
                 );
             }
 
-            renderPlayers(data.players);
+            renderPlayers(data.players, data.primary, notice);
 
-            playersLoaded = true;
+
 
         } catch (error) {
 
@@ -410,7 +490,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 selectedPanel.classList.add("active");
             }
 
-            if (selectedTab === "players" && !playersLoaded) {
+            if (selectedTab === "players") {
                 loadPlayers();
             }
 

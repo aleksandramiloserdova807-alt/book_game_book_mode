@@ -160,6 +160,7 @@ def is_true_flag(value):
 
     return str(value).strip().upper() in (
         "TRUE",
+        "ИСТИНА",
         "1",
         "ДА",
         "YES"
@@ -203,51 +204,12 @@ def next_row(records):
     return len(records) + 2
 
 
-def find_master_by_credentials(login, password):
-
-    worksheets = get_worksheets()
-    worksheet = worksheets["players"]
-
-    records = get_all_records_with_retry(worksheet)
-
-    for record in records:
-
-        player_login = str(
-            record.get("Логин", "")
-        ).strip()
-
-        player_password = str(
-            record.get("Пароль", "")
-        )
-
-        if (
-            player_login == login
-            and player_password == password
-            and is_master_flag(record.get("Мастер", False))
-        ):
-
-            return {
-                "player_id": normalize_player_id(
-                    record.get("Player_ID", "")
-                ),
-                "color": str(record.get("Цвет игрока") or "").strip(),
-                "name": str(
-                    record.get("Имя игрока", "")
-                ).strip()
-            }
-
-    return None
-
-
-# --------------------------------
-# ЗАГРУЗКА СПИСКА ИГРОКОВ ДЛЯ МАСТЕРА
-# --------------------------------
-
 def load_master_players(current_player_id):
+    import accounts
 
     worksheets = get_worksheets()
 
-    player_records = worksheets["players"].get_all_records()
+    player_records = accounts.directory()[2]
     task_records = worksheets["tasks"].get_all_records()
 
     current_player_id = normalize_player_id(
@@ -319,12 +281,14 @@ def load_master_players(current_player_id):
             "player_id": player_id,
             "name": name,
             "is_master": is_master,
+            "approved": accounts.rights(record)["approved"],
+            "vk": accounts.vk_profile(record.get("ВК")),
             "color": color if color else "#ffffff",
             "accepted_count": submitted_counts.get(player_id, 0),
             "pending_count": rejected_counts.get(player_id, 0)
         })
 
-    return players
+    return players, accounts.rights(accounts.account(player_records, current_player_id))["primary"]
 
 
 # --------------------------------
@@ -382,6 +346,7 @@ def load_cells(records=None):
 # --------------------------------
 
 def load_player_masters():
+    import accounts
 
     worksheets = get_worksheets()
 
@@ -409,6 +374,7 @@ def load_player_masters():
             name = f"Мастер {player_id}"
 
         masters.append({
+            "vk": accounts.vk_profile(record.get("ВК")),
             "player_id": player_id,
             "name": name,
             "color": str(
@@ -577,42 +543,6 @@ def build_player_tasks(player_id, player_path, task_records, cell_records):
 # ПОИСК ИГРОКА ПО ЛОГИНУ И ПАРОЛЮ
 # --------------------------------
 
-def find_player_by_credentials(login, password):
-
-    worksheets = get_worksheets()
-    records = worksheets["players"].get_all_records()
-
-    for record in records:
-
-        player_login = str(
-            record.get("Логин", "")
-        ).strip()
-
-        player_password = str(
-            record.get("Пароль", "")
-        )
-
-        if (
-            player_login == login
-            and player_password == password
-            and not is_master_flag(record.get("Мастер", False))
-        ):
-
-            return {
-                "player_id": normalize_player_id(
-                    record.get("Player_ID", "")
-                ),
-                "name": str(
-                    record.get("Имя игрока", "")
-                ).strip()
-            }
-
-    return None
-
-# --------------------------------
-# ПАЛИТРА ЦВЕТОВ ИГРОКА
-# --------------------------------
-
 PLAYER_COLORS = [
     "#F44336", "#E91E63", "#9C27B0", "#673AB7",
     "#3F51B5", "#2196F3", "#03A9F4", "#00BCD4",
@@ -669,19 +599,39 @@ _positions = {}
 _refresh_at = 0
 
 
+def invalidate_roster():
+    global _refresh_at
+    with _positions_lock:
+        _refresh_at = 0
+
+
+def viewer_status(viewer_id):
+    with _positions_lock:
+        row = (_roster or {}).get(str(viewer_id))
+        return {"approved": row["approved"], "master": row["master"]} if row else None
+
+
 def read_positions():
+    import accounts
     result = connect_to_google_sheets().values_batch_get(
-        ["'Игроки'!A:D", "'Пути'"]
+        ["'Игроки'!A:D", "'Пути'", "'Игроки'!J:K"]
     )
-    players, paths = [item["values"] for item in result["valueRanges"]]
+    players, paths, *extra = [item.get("values", []) for item in result["valueRanges"]]
+    links = extra[0] if extra else []
     if not {"Player_ID", "Имя игрока", "Цвет игрока", "Мастер"} <= set(players[0]):
         raise ValueError("Проверьте столбцы A:D листа «Игроки».")
     roster = {}
-    for row in players[1:]:
+    for i, row in enumerate(players[1:], 1):
         data = dict(zip(players[0], row))
+        if i < len(links):
+            data.update(zip(links[0], links[i]))
         uid = normalize_player_id(data.get("Player_ID"))
-        if uid and not is_master_flag(data.get("Мастер")):
+        if uid:
+            link = accounts.vk_profile(data.get("ВК"))
             roster[uid] = {
+                "master": is_master_flag(data.get("Мастер")),
+                "approved": is_true_flag(data.get("Одобрен", not extra)),
+                **({"vk": link} if link else {}),
                 "name": str(data.get("Имя игрока", "")).strip() or "Игрок",
                 "color": str(data.get("Цвет игрока", "")).strip() or "#ffffff"
             }
@@ -690,7 +640,7 @@ def read_positions():
     for index, row in enumerate(paths[1:], 2):
         data = dict(zip(paths[0], row))
         uid = normalize_player_id(data.get("Player_ID"))
-        if uid not in roster:
+        if uid not in roster or roster[uid]["master"] or not roster[uid]["approved"]:
             continue
         try:
             order = int(data["Порядок"])
@@ -733,7 +683,8 @@ def map_players(viewer_id):
         viewer_id = normalize_player_id(viewer_id)
         ordered = sorted(_positions.items(), key=lambda item: item[1]["arrival"])
         return [
-            {**_roster[uid], "cell_id": pos["cell_id"], "order": pos["order"]}
+            {**{k: v for k, v in _roster[uid].items() if k in ("name", "color", "vk")},
+             "cell_id": pos["cell_id"], "order": pos["order"]}
             for uid, pos in ordered if uid != viewer_id
         ]
 

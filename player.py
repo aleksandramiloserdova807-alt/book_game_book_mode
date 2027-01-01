@@ -1,4 +1,5 @@
 import time
+import accounts
 
 from gspread.exceptions import APIError
 
@@ -49,6 +50,24 @@ def sheets_error(error):
 # --------------------------------
 # ПРОВЕРКА АВТОРИЗАЦИИ УЧАСТНИКА
 # --------------------------------
+
+@player_bp.before_request
+def require_approval():
+    if not is_player_logged_in() or request.endpoint not in {
+        "player.select_cell", "player.move_player", "player.submit_task", "player.get_player_tasks"
+    }:
+        return
+    try:
+        role = accounts.access(session["player_id"])
+    except Exception:
+        return jsonify(success=False, error="Не удалось проверить статус участия."), 503
+    if role["master"]:
+        return jsonify(success=False, error="Войдите заново как мастер."), 403
+    if not role["approved"]:
+        if request.endpoint == "player.get_player_tasks":
+            return jsonify(success=True, approved=False, tasks=[], starts=[], routes={}, choices={})
+        return jsonify(success=False, error=accounts.WAITING), 403
+
 
 def is_player_logged_in():
 

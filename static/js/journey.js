@@ -1,3 +1,21 @@
+function isVKLink(vk) {
+    return /^https:\/\/vk\.com\/[a-z0-9_.-]+$/i.test(vk || "");
+}
+
+function profileName(name, vk) {
+    const linked = isVKLink(vk);
+    const node = document.createElement(linked ? "a" : "span");
+    node.textContent = name;
+    if (linked) {
+        node.href = vk;
+        node.target = "_blank";
+        node.rel = "noopener noreferrer";
+        node.className = "vk-link";
+        node.title = "Открыть страницу ВК";
+    }
+    return node;
+}
+
 // Shared geometry, preview crops and camera for both game roles.
 function createJourneyMap(selectCellAtPointer, homeCell) {
     const map = document.getElementById("game-map");
@@ -444,7 +462,8 @@ function watchMapPlayers(svg, centers) {
     const tooltip = document.createElement("div");
     tooltip.className = "visitor-info";
     tooltip.hidden = true;
-    tooltip.setAttribute("role", "tooltip");
+    tooltip.setAttribute("role", "group");
+    tooltip.onfocusin = () => clearTimeout(hideTimer);
     document.body.append(tooltip);
     let active = null;
     let hideTimer;
@@ -475,7 +494,7 @@ function watchMapPlayers(svg, centers) {
             const row = document.createElement("div");
             const swatch = document.createElement("i");
             swatch.style.backgroundColor = person.color;
-            row.append(swatch, person.name + " · Ход " + person.order);
+            row.append(swatch, profileName(person.name, person.vk), " · Ход " + person.order);
             tooltip.append(row);
         }
         tooltip.hidden = false;
@@ -494,11 +513,17 @@ function watchMapPlayers(svg, centers) {
     }
     function marker(id, people, x, y) {
         const grouped = people.length > 1;
-        const dot = make("g");
+        const direct = !grouped && isVKLink(people[0].vk) && people[0].vk;
+        const dot = make(direct ? "a" : "g");
+        if (direct) {
+            dot.setAttribute("href", direct);
+            dot.setAttribute("target", "_blank");
+            dot.setAttribute("rel", "noopener noreferrer");
+        }
         dot.classList.add("visitor-dot");
         dot.setAttribute("transform", "translate(" + x + " " + y + ")");
         dot.setAttribute("tabindex", "0");
-        dot.setAttribute("role", "button");
+        dot.setAttribute("role", direct ? "link" : "button");
         dot.setAttribute("aria-label", "Сота " + id + ". " + people.map(p => p.name + ", ход " + p.order).join(". "));
         const circle = make("circle");
         circle.setAttribute("r", grouped ? 6.5 : 5);
@@ -516,9 +541,16 @@ function watchMapPlayers(svg, centers) {
         dot.onpointerenter = e => { if (e.pointerType === "mouse" && !e.buttons) reveal(); };
         dot.onpointerleave = e => { if (e.pointerType === "mouse" && active === dot) later(); };
         dot.onfocus = reveal;
-        dot.onblur = () => { if (active === dot) later(); };
+        dot.onblur = e => { if (active === dot && !tooltip.contains(e.relatedTarget)) later(); };
         dot.onpointerdown = e => { e.stopPropagation(); reveal(); };
-        dot.onkeydown = e => { if (e.key === "Enter" || e.key === " ") reveal(); };
+        dot.onkeydown = e => {
+            if (direct && e.key === "Enter") return;
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                reveal();
+                tooltip.querySelector("a")?.focus();
+            }
+        };
         return dot;
     }
 
@@ -568,7 +600,9 @@ function watchMapPlayers(svg, centers) {
                 return;
             }
             if (!response.ok) throw new Error();
-            draw((await response.json()).players);
+            const data = await response.json();
+            draw(data.players);
+            if (data.viewer) document.dispatchEvent(new CustomEvent("viewer-status", {detail:data.viewer}));
         } catch {
             // Keep the last known positions while the connection recovers.
             delay = 6000;

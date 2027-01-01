@@ -1,5 +1,6 @@
 
 import time
+import accounts
 import gspread
 
 from threading import Lock
@@ -194,6 +195,7 @@ def get_rejected_tasks():
         )
 
         player_names = {}
+        links = {accounts.uid(p): accounts.vk_profile(p.get("ВК")) for p in player_records}
 
         for player in player_records:
 
@@ -247,6 +249,7 @@ def get_rejected_tasks():
 
                 "player_id": player_id,
 
+                "vk": links.get(player_id, ""),
                 "player_name": player_names.get(
                     player_id,
                     f"Игрок {player_id}"
@@ -312,6 +315,7 @@ def get_pending_tasks():
         )
 
         player_names = {}
+        links = {accounts.uid(p): accounts.vk_profile(p.get("ВК")) for p in player_records}
 
         for player in player_records:
 
@@ -376,6 +380,7 @@ def get_pending_tasks():
 
                 "player_id": player_id,
 
+                "vk": links.get(player_id, ""),
                 "player_name": player_names.get(
                     player_id,
                     f"Игрок {player_id}"
@@ -791,13 +796,14 @@ def get_players():
 
     try:
 
-        players = load_master_players(
+        players, primary = load_master_players(
             session["player_id"]
         )
 
         return jsonify({
             "success": True,
             "count": len(players),
+            "primary": primary,
             "players": players
         })
 
@@ -950,3 +956,19 @@ def get_cells():
             "success": False,
             "error": str(error)
         }), 500
+
+@master_bp.post("/api/players/<target>/<action>")
+def manage_participation(target, action):
+    if not is_master_logged_in():
+        return jsonify(success=False, error="Требуются права мастера."), 403
+    if not request.is_json:
+        return jsonify(success=False, error="Некорректный запрос."), 400
+    try:
+        accounts.decide(session["player_id"], target, action)
+    except PermissionError as exc:
+        return jsonify(success=False, error=str(exc)), 403
+    except ValueError as exc:
+        return jsonify(success=False, error=str(exc)), 400
+    except Exception:
+        return jsonify(success=False, error="Проверьте статус участника после обновления списка."), 503
+    return jsonify(success=True)

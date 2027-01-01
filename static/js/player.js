@@ -32,6 +32,17 @@ document.addEventListener("DOMContentLoaded", function () {
     let visitedCells = new Set();
 
     let pathLoaded = false;
+    let approved = null;
+    const waiting = "Заявка на рассмотрении. Выбрать соту можно после одобрения мастером.";
+    document.addEventListener("viewer-status", event => {
+        if (approved === null || tasksLoading) return;
+        if (event.detail.master) {
+            tasksPanel.textContent = "Вы назначены мастером. Выйдите и войдите снова.";
+            pathLoaded = false;
+            return;
+        }
+        if (approved !== event.detail.approved) loadTasks(true).catch(console.error);
+    });
     let starts = new Set();
     let finish = null;
     let routes = {};
@@ -339,6 +350,7 @@ document.addEventListener("DOMContentLoaded", function () {
     // ============================================================
 
     function applyPlayerState(data) {
+        approved = data.approved !== false;
         starts = new Set(data.starts || []);
         finish = data.finish || null;
         routes = data.routes || {};
@@ -472,7 +484,7 @@ document.addEventListener("DOMContentLoaded", function () {
         tasksPanel.replaceChildren(list);
         detailButton.hidden = !tasks.length;
         if (!tasks.length) {
-            list.textContent = "Выберите подсвеченную соту. От неё до вашего финиша ровно 7 сот, включая старт и финиш.";
+            list.textContent = !approved ? waiting : "Выберите подсвеченную соту. От неё до вашего финиша ровно 7 сот, включая старт и финиш.";
             showDetail(false);
             return;
         }
@@ -896,6 +908,11 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         if (!pathLoaded) return;
+        if (!approved) {
+            openMoveDialog("", waiting);
+            moveTitle.textContent = "Ждём одобрения";
+            return;
+        }
 
         const targetCellId = String(
             target.getAttribute("data-cell-id")
@@ -1149,9 +1166,8 @@ document.addEventListener("DOMContentLoaded", function () {
                 avatar.style.backgroundColor = master.color;
             }
 
-            const name = document.createElement("span");
-            name.className = "player-list-name";
-            name.textContent = master.name || "Мастер";
+            const name = profileName(master.name || "Мастер", master.vk);
+            name.classList.add("player-list-name");
 
             identity.appendChild(avatar);
             identity.appendChild(name);

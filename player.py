@@ -1,4 +1,7 @@
 import time
+import accounts
+
+from gspread.exceptions import APIError
 
 from flask import (
     Blueprint,
@@ -14,7 +17,8 @@ from flask import (
 from google_sheets import (
     load_cells,
     load_player_masters,
-    load_player_tasks,
+    player_state,
+    read_game_tables,
     load_player_color,
     save_player_color,
     load_player_path,
@@ -28,9 +32,42 @@ from google_sheets import (
 player_bp = Blueprint("player", __name__)
 
 
+@player_bp.errorhandler(APIError)
+def sheets_error(error):
+    if error.response.status_code == 429:
+        return jsonify({
+            "success": False,
+            "error": "Достигнут лимит Google Таблиц. Подождите минуту и обновите страницу."
+        }), 429, {"Retry-After": "60"}
+    current_app.logger.exception("Ошибка Google Таблиц")
+    return jsonify({
+        "success": False,
+        "error": "Ошибка Google Таблиц. Обновите страницу для проверки данных."
+    }), 502
+
+
+
 # --------------------------------
 # ПРОВЕРКА АВТОРИЗАЦИИ УЧАСТНИКА
 # --------------------------------
+
+@player_bp.before_request
+def require_approval():
+    if not is_player_logged_in() or request.endpoint not in {
+        "player.select_cell", "player.move_player", "player.submit_task", "player.get_player_tasks"
+    }:
+        return
+    try:
+        role = accounts.access(session["player_id"])
+    except Exception:
+        return jsonify(success=False, error="Не удалось проверить статус участия."), 503
+    if role["master"]:
+        return jsonify(success=False, error="Войдите заново как мастер."), 403
+    if not role["approved"]:
+        if request.endpoint == "player.get_player_tasks":
+            return jsonify(success=True, approved=False, tasks=[], starts=[], routes={}, choices={})
+        return jsonify(success=False, error=accounts.WAITING), 403
+
 
 def is_player_logged_in():
 
@@ -83,6 +120,9 @@ def get_player_color():
             "color": color
         })
 
+    except APIError:
+        raise
+
     except Exception:
         current_app.logger.exception(
             "Ошибка получения цвета участника"
@@ -129,6 +169,9 @@ def update_player_color():
             "color": saved_color
         })
 
+    except APIError:
+        raise
+
     except Exception:
 
         current_app.logger.exception(
@@ -165,6 +208,9 @@ def get_player_masters():
             "masters": masters
         })
 
+    except APIError:
+        raise
+
     except Exception:
 
         current_app.logger.exception(
@@ -193,15 +239,11 @@ def get_player_tasks():
 
     try:
 
-        tasks = load_player_tasks(
-            session["player_id"]
-        )
+        state = player_state(session["player_id"], read_game_tables())
+        return jsonify({"success": True, **state})
 
-        return jsonify({
-            "success": True,
-            "count": len(tasks),
-            "tasks": tasks
-        })
+    except APIError:
+        raise
 
     except Exception:
 
@@ -247,6 +289,9 @@ def get_player_cells():
             "count": len(public_cells),
             "cells": public_cells
         })
+
+    except APIError:
+        raise
 
     except Exception:
 
@@ -294,6 +339,9 @@ def get_player_path():
             "visited_cells": player_path["visited_cells"]
         })
 
+    except APIError:
+        raise
+
     except Exception:
         current_app.logger.exception(
             "Ошибка получения маршрута игрока"
@@ -336,7 +384,8 @@ def select_cell():
 
         result = select_player_start_cell(
             session["player_id"],
-            cell_id
+            cell_id,
+            data.get("variant", "")
         )
 
         return jsonify(result)
@@ -347,6 +396,9 @@ def select_cell():
             "success": False,
             "error": str(error)
         }), 400
+
+    except APIError:
+        raise
 
     except Exception:
 
@@ -415,6 +467,9 @@ def submit_task():
             "error": str(error)
         }), 400
 
+    except APIError:
+        raise
+
     except Exception:
 
         current_app.logger.exception(
@@ -458,7 +513,8 @@ def move_player():
 
         result = move_player_to_cell(
             session["player_id"],
-            target_cell_id
+            target_cell_id,
+            data.get("variant", "")
         )
 
         return jsonify(result)
@@ -469,6 +525,9 @@ def move_player():
             "success": False,
             "error": str(error)
         }), 400
+
+    except APIError:
+        raise
 
     except Exception:
 

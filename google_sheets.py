@@ -2,6 +2,7 @@ import os
 import time
 import json
 import requests
+from threading import Lock
 
 from datetime import datetime
 from pathlib import Path
@@ -35,6 +36,10 @@ SPREADSHEET_ID = "198xm5KrUsmvhweVEzz_ka487uVrxTMrq2WpEQapCPQk"
 
 MAP_COLUMNS = 18
 MAP_ROWS = 12
+FINISHES = frozenset("40 64 87 117 169".split())
+CHOICES = frozenset("23 50 81 93 105 133 172".split())
+ROUTE_CELLS = 7
+ROUTE_MOVES = ROUTE_CELLS - 1  # Стартовая сота уже входит в маршрут.
 
 CONNECTION_ATTEMPTS = 3
 CONNECTION_RETRY_DELAY = 2
@@ -134,12 +139,13 @@ def get_worksheets():
 
     spreadsheet = connect_to_google_sheets()
 
+    sheets = {sheet.title: sheet for sheet in spreadsheet.worksheets()}
     return {
-       "players": spreadsheet.worksheet("Игроки"),
-       "cells": spreadsheet.worksheet("Клетки"),
-       "game_data": spreadsheet.worksheet("Игровые данные"),
-       "tasks": spreadsheet.worksheet("Задания"),
-       "paths": spreadsheet.worksheet("Пути")
+        "players": sheets["Игроки"],
+        "cells": sheets["Клетки"],
+        "game_data": sheets["Игровые данные"],
+        "tasks": sheets["Задания"],
+        "paths": sheets["Пути"]
     }
 
 
@@ -154,6 +160,7 @@ def is_true_flag(value):
 
     return str(value).strip().upper() in (
         "TRUE",
+        "ИСТИНА",
         "1",
         "ДА",
         "YES"
@@ -189,106 +196,20 @@ def normalize_player_id(value):
 # ПОИСК ПЕРВОЙ СВОБОДНОЙ СТРОКИ
 # --------------------------------
 
-def find_first_free_row(worksheet, required_empty_headers):
+def next_row(records):
+    # Строки с пустыми ключами могут содержать флажки FALSE.
+    for index, record in enumerate(records, 2):
+        if not any(str(record.get(key, "")).strip() for key in ("Player_ID", "Cell_ID")):
+            return index
+    return len(records) + 2
 
-    values = worksheet.get_all_values()
-
-    if not values:
-        raise ValueError(
-            f"Лист «{worksheet.title}» не содержит заголовков."
-        )
-
-    headers = values[0]
-
-    columns = {}
-
-    for header in required_empty_headers:
-
-        if header not in headers:
-            raise ValueError(
-                f"В листе «{worksheet.title}» "
-                f"отсутствует столбец «{header}»."
-            )
-
-        columns[header] = headers.index(header)
-
-    # Ищем первую строку, в которой все ключевые поля пусты.
-    # Значения FALSE в других столбцах не учитываются.
-
-    for row_number, row in enumerate(values[1:], start=2):
-
-        is_free = True
-
-        for header, column_index in columns.items():
-
-            value = (
-                row[column_index]
-                if column_index < len(row)
-                else ""
-            )
-
-            if str(value).strip():
-                is_free = False
-                break
-
-        if is_free:
-            return row_number
-
-    # Если свободной строки среди существующих записей нет,
-    # используем следующую после последней строки с данными.
-
-    return len(values) + 1
-
-
-# --------------------------------
-# ПОИСК МАСТЕРА ПО ЛОГИНУ И ПАРОЛЮ
-# --------------------------------
-
-def find_master_by_credentials(login, password):
-
-    worksheets = get_worksheets()
-    worksheet = worksheets["players"]
-
-    records = get_all_records_with_retry(worksheet)
-
-    for record in records:
-
-        player_login = str(
-            record.get("Логин", "")
-        ).strip()
-
-        player_password = str(
-            record.get("Пароль", "")
-        )
-
-        if (
-            player_login == login
-            and player_password == password
-            and is_master_flag(record.get("Мастер", False))
-        ):
-
-            return {
-                "player_id": normalize_player_id(
-                    record.get("Player_ID", "")
-                ),
-                "color": str(record.get("Цвет игрока") or "").strip(),
-                "name": str(
-                    record.get("Имя игрока", "")
-                ).strip()
-            }
-
-    return None
-
-
-# --------------------------------
-# ЗАГРУЗКА СПИСКА ИГРОКОВ ДЛЯ МАСТЕРА
-# --------------------------------
 
 def load_master_players(current_player_id):
+    import accounts
 
     worksheets = get_worksheets()
 
-    player_records = worksheets["players"].get_all_records()
+    player_records = accounts.directory()[2]
     task_records = worksheets["tasks"].get_all_records()
 
     current_player_id = normalize_player_id(
@@ -360,35 +281,55 @@ def load_master_players(current_player_id):
             "player_id": player_id,
             "name": name,
             "is_master": is_master,
+            "approved": accounts.rights(record)["approved"],
+            "vk": accounts.vk_profile(record.get("ВК")),
             "color": color if color else "#ffffff",
             "accepted_count": submitted_counts.get(player_id, 0),
             "pending_count": rejected_counts.get(player_id, 0)
         })
 
-    return players
+    return players, accounts.rights(accounts.account(player_records, current_player_id))["primary"]
 
 
 # --------------------------------
 # ЗАГРУЗКА КЛЕТОК
 # --------------------------------
 
-def load_cells():
+def variants(record):
+    cid = str(record["Cell_ID"]).strip()
+    if cid not in CHOICES:
+        return {}
+    return {f"{cid}.{i}": str(record.get(f"Задание {i}") or "").strip()
+            for i in (1, 2)}
 
-    worksheets = get_worksheets()
-    worksheet = worksheets["cells"]
 
-    records = worksheet.get_all_records()
+def assignment(cell, variant):
+    if not cell:
+        return "Текст задания не найден."
+    if variant:
+        return f"{variant} — " + cell["variants"].get(variant, "Текст задания не найден.")
+    return cell["original_task"]
+
+
+def load_cells(records=None):
+    if records is None:
+        records = get_worksheets()["cells"].get_all_records()
 
     cells = []
 
     for record in records:
 
+        options = variants(record)
+        original = str(record.get("Задание") or "").strip()
         cells.append({
+            "original_task": original,
+            "variants": options,
             "cell_id": record["Cell_ID"],
             "column": record["Столбец"],
             "row": record["Строка"],
             "task_title": str(record.get("Название задания") or "").strip(),
-            "task": record["Задание"]
+            "task": "\n\n".join(f"{key} — {value}" for key, value in options.items())
+                    if options else original
         })
 
     if len(cells) != MAP_COLUMNS * MAP_ROWS:
@@ -405,6 +346,7 @@ def load_cells():
 # --------------------------------
 
 def load_player_masters():
+    import accounts
 
     worksheets = get_worksheets()
 
@@ -432,6 +374,7 @@ def load_player_masters():
             name = f"Мастер {player_id}"
 
         masters.append({
+            "vk": accounts.vk_profile(record.get("ВК")),
             "player_id": player_id,
             "name": name,
             "color": str(
@@ -446,16 +389,51 @@ def load_player_masters():
 # ЗАГРУЗКА ЛИЧНЫХ ЗАДАНИЙ УЧАСТНИКА
 # --------------------------------
 
-def load_player_tasks(player_id):
+def read_game_tables():
+    # Один свежий снимок для проверки хода, выбора строк и ответа игроку.
+    names = ("Пути", "Задания", "Клетки")
+    result = connect_to_google_sheets().values_batch_get(
+        [f"'{name}'" for name in names]
+    )
+    tables = {}
+    for name, sheet in zip(names, result["valueRanges"], strict=True):
+        values = sheet.get("values", [])
+        if not values or not values[0]:
+            raise ValueError(f"В листе «{name}» нет заголовков.")
+        headers = values[0]
+        if len(set(headers)) != len(headers):
+            raise ValueError(f"В листе «{name}» повторяются заголовки.")
+        # Sheets не возвращает пустые ячейки в конце строки.
+        records = [dict(zip(headers, row)) for row in values[1:]]
+        tables[name] = (headers, records)
+    return tables
 
-    worksheets = get_worksheets()
 
+def player_state(player_id, tables):
+    path = load_player_path(player_id, tables["Пути"][1])
+    tasks = build_player_tasks(
+        player_id, path, tables["Задания"][1], tables["Клетки"][1]
+    )
+    current = path["current_cell_id"]
+    choices = {}
+    cells = load_cells(tables["Клетки"][1])
+    finish = route_finish(path, cells)
+    starts = route_plans(cells) if current is None else {}
+    if current is None:
+        choices = {str(c["cell_id"]): c["variants"] for c in cells
+                   if c["variants"] and str(c["cell_id"]) in starts}
+    elif current != finish and tasks and tasks[-1]["submitted"]:
+        origin = next((c for c in cells if str(c["cell_id"]) == current), None)
+        if origin:
+            choices = {str(c["cell_id"]): c["variants"] for c in cells
+                       if c["variants"] and str(c["cell_id"]) not in path["visited_cells"]
+                       and are_cells_neighbors(origin, c)}
+    return {**path, "tasks": tasks, "count": len(tasks), "starts": sorted(starts, key=int),
+            "routes": starts, "finish": finish, "choices": choices}
+
+
+def build_player_tasks(player_id, player_path, task_records, cell_records):
     player_id = normalize_player_id(player_id)
-
-    # Получаем текущий маршрут игрока из листа «Пути»
-
-    player_path = load_player_path(player_id)
-
     path = player_path["path"]
 
     if not path:
@@ -469,27 +447,9 @@ def load_player_tasks(player_id):
         if str(item["cell_id"]).strip()
     ]
 
-    # Загружаем задания и тексты клеток
-
-    task_records = worksheets["tasks"].get_all_records()
-    cell_records = worksheets["cells"].get_all_records()
-
     # Создаём словарь текстов заданий по Cell_ID
 
-    cell_tasks = {}
-    cell_titles = {}
-
-    for record in cell_records:
-
-        cell_id = normalize_player_id(
-            record.get("Cell_ID", "")
-        )
-
-        if cell_id:
-            cell_titles[cell_id] = str(record.get("Название задания") or "").strip()
-            cell_tasks[cell_id] = str(
-                record.get("Задание", "")
-            ).strip()
+    cell_tasks = {normalize_player_id(r["Cell_ID"]): r for r in cell_records}
 
     # Создаём словарь записей заданий игрока
 
@@ -556,10 +516,15 @@ def load_player_tasks(player_id):
         else:
             status = "В работе"
 
+        source = cell_tasks.get(cell_id, {})
+        variant = str(record.get("Вариант") or "").strip()
+        title = str(source.get("Название задания") or "").strip()
         tasks.append({
             "cell_id": cell_id,
-            "task_title": cell_titles.get(cell_id, ""),
-            "task_text": cell_tasks.get(cell_id, ""),
+            "variant": variant,
+            "task_title": f"{variant} · {title or 'Сота ' + cell_id}" if variant else title,
+            "task_text": variants(source).get(variant, "") if variant and source
+                         else str(source.get("Задание") or "").strip(),
             "task_url": task_url,
             "accepted_date": accepted_date,
             "submitted_date": submitted_date,
@@ -576,42 +541,6 @@ def load_player_tasks(player_id):
 
 # --------------------------------
 # ПОИСК ИГРОКА ПО ЛОГИНУ И ПАРОЛЮ
-# --------------------------------
-
-def find_player_by_credentials(login, password):
-
-    worksheets = get_worksheets()
-    records = worksheets["players"].get_all_records()
-
-    for record in records:
-
-        player_login = str(
-            record.get("Логин", "")
-        ).strip()
-
-        player_password = str(
-            record.get("Пароль", "")
-        )
-
-        if (
-            player_login == login
-            and player_password == password
-            and not is_master_flag(record.get("Мастер", False))
-        ):
-
-            return {
-                "player_id": normalize_player_id(
-                    record.get("Player_ID", "")
-                ),
-                "name": str(
-                    record.get("Имя игрока", "")
-                ).strip()
-            }
-
-    return None
-
-# --------------------------------
-# ПАЛИТРА ЦВЕТОВ ИГРОКА
 # --------------------------------
 
 PLAYER_COLORS = [
@@ -659,8 +588,106 @@ def load_player_color(player_id):
 
 
 # --------------------------------
-# СОХРАНЕНИЕ ЦВЕТА ИГРОКА
+# ПОЗИЦИИ НА КАРТЕ
 # --------------------------------
+
+# Все вкладки одного процесса читают один снимок. Успешные ходы и смена
+# цвета обновляют его сразу. Периодическое чтение учитывает ручные правки.
+_positions_lock = Lock()
+_roster = None
+_positions = {}
+_refresh_at = 0
+
+
+def invalidate_roster():
+    global _refresh_at
+    with _positions_lock:
+        _refresh_at = 0
+
+
+def viewer_status(viewer_id):
+    with _positions_lock:
+        row = (_roster or {}).get(str(viewer_id))
+        return {"approved": row["approved"], "master": row["master"]} if row else None
+
+
+def read_positions():
+    import accounts
+    result = connect_to_google_sheets().values_batch_get(
+        ["'Игроки'!A:D", "'Пути'", "'Игроки'!J:K"]
+    )
+    players, paths, *extra = [item.get("values", []) for item in result["valueRanges"]]
+    links = extra[0] if extra else []
+    if not {"Player_ID", "Имя игрока", "Цвет игрока", "Мастер"} <= set(players[0]):
+        raise ValueError("Проверьте столбцы A:D листа «Игроки».")
+    roster = {}
+    for i, row in enumerate(players[1:], 1):
+        data = dict(zip(players[0], row))
+        if i < len(links):
+            data.update(zip(links[0], links[i]))
+        uid = normalize_player_id(data.get("Player_ID"))
+        if uid:
+            link = accounts.vk_profile(data.get("ВК"))
+            roster[uid] = {
+                "master": is_master_flag(data.get("Мастер")),
+                "approved": is_true_flag(data.get("Одобрен", not extra)),
+                **({"vk": link} if link else {}),
+                "name": str(data.get("Имя игрока", "")).strip() or "Игрок",
+                "color": str(data.get("Цвет игрока", "")).strip() or "#ffffff"
+            }
+
+    positions = {}
+    for index, row in enumerate(paths[1:], 2):
+        data = dict(zip(paths[0], row))
+        uid = normalize_player_id(data.get("Player_ID"))
+        if uid not in roster or roster[uid]["master"] or not roster[uid]["approved"]:
+            continue
+        try:
+            order = int(data["Порядок"])
+            cell = int(data["Cell_ID"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if uid not in positions or order >= positions[uid]["order"]:
+            positions[uid] = {
+                "cell_id": str(cell), "order": order,
+                "arrival": (str(data.get("Дата перехода", "")), index)
+            }
+    return roster, positions
+
+
+def update_position(uid, *, color=None, position=None):
+    global _refresh_at
+    with _positions_lock:
+        if _roster is None or uid not in _roster:
+            _refresh_at = 0
+            return
+        if color is not None:
+            _roster[uid]["color"] = color
+        if position is not None:
+            _positions[uid] = position
+
+
+def map_players(viewer_id):
+    global _roster, _positions, _refresh_at
+    with _positions_lock:
+        if time.monotonic() >= _refresh_at:
+            try:
+                _roster, _positions = read_positions()
+            except Exception:
+                # Не повторять запрос к Sheets при каждом опросе браузера.
+                _refresh_at = time.monotonic() + 60
+                raise
+            _refresh_at = time.monotonic() + 15
+        if _roster is None:
+            raise RuntimeError("Позиции игроков временно недоступны.")
+        viewer_id = normalize_player_id(viewer_id)
+        ordered = sorted(_positions.items(), key=lambda item: item[1]["arrival"])
+        return [
+            {**{k: v for k, v in _roster[uid].items() if k in ("name", "color", "vk")},
+             "cell_id": pos["cell_id"], "order": pos["order"]}
+            for uid, pos in ordered if uid != viewer_id
+        ]
+
 
 def save_player_color(player_id, color):
 
@@ -696,6 +723,7 @@ def save_player_color(player_id, color):
                 color
             )
 
+            update_position(normalized_id, color=color)
             return color
 
     raise ValueError(
@@ -707,11 +735,9 @@ def save_player_color(player_id, color):
 # ЗАГРУЗКА МАРШРУТА ИГРОКА
 # --------------------------------
 
-def load_player_path(player_id):
-
-    worksheet = get_worksheets()["paths"]
-
-    records = worksheet.get_all_records()
+def load_player_path(player_id, records=None):
+    if records is None:
+        records = get_worksheets()["paths"].get_all_records()
 
     player_id = normalize_player_id(player_id)
 
@@ -793,136 +819,55 @@ def are_cells_neighbors(current_cell, target_cell):
 # ЗАПИСЬ ТОЧКИ В МАРШРУТ ИГРОКА
 # --------------------------------
 
-def append_player_path_point(player_id, cell_id):
-
-    worksheet = get_worksheets()["paths"]
-    headers = worksheet.row_values(1)
-
-    required_headers = [
-        "Player_ID",
-        "Порядок",
-        "Cell_ID",
-        "Дата перехода"
-    ]
-
-    for header in required_headers:
-        if header not in headers:
-            raise ValueError(
-                f"В листе «Пути» отсутствует столбец «{header}»."
-            )
-
-    player_path = load_player_path(player_id)
-    next_order = len(player_path["path"]) + 1
-
-    transition_date = datetime.now().strftime(
-        "%Y-%m-%d %H:%M:%S"
-    )
-
-    row_data = {
-        "Player_ID": player_id,
-        "Порядок": next_order,
-        "Cell_ID": cell_id,
-        "Дата перехода": transition_date
-    }
-
-    row = [
-        row_data.get(header, "")
-        for header in headers
-    ]
-
-    # Находим первую свободную строку по ключевым полям.
-    target_row = find_first_free_row(
-        worksheet,
-        ["Player_ID", "Cell_ID"]
-    )
-
-    # Записываем данные непосредственно в найденную строку.
-    worksheet.update(
-        f"A{target_row}",
-        [row],
-        value_input_option="USER_ENTERED"
-    )
-
-    return {
-        "order": next_order,
-        "date": transition_date
-    }
+# В одном процессе две одновременные заявки не займут одну строку.
+_move_lock = Lock()
 
 
-# --------------------------------
-# ВЫБОР ПЕРВОЙ КЛЕТКИ ИГРОКОМ
-# --------------------------------
+def route_plans(cells, *, existing_start=None):
+    # На полной карте чётные строки сдвинуты вправо. В кубических координатах
+    # самая большая разность по трём осям равна длине кратчайшего пути в ходах.
+    coords = {}
+    for cell in cells:
+        z = int(cell["row"]) - 1
+        x = int(cell["column"]) - 1 - z // 2
+        coords[str(cell["cell_id"])] = (x, -x-z, z)
 
-def select_player_start_cell(player_id, cell_id):
-
-    player_id = normalize_player_id(player_id)
-    cell_id = str(cell_id).strip()
-
-    if not player_id:
-        raise ValueError("Не указан Player_ID.")
-
-    if not cell_id:
-        raise ValueError("Не указана клетка.")
-
-    player_path = load_player_path(player_id)
-
-    if player_path["current_cell_id"] is not None:
-        raise ValueError(
-            "Стартовая клетка уже выбрана."
-        )
-
-    cells = load_cells()
-
-    target_cell = next(
-        (
-            cell for cell in cells
-            if str(cell["cell_id"]).strip() == cell_id
-        ),
-        None
-    )
-
-    if target_cell is None:
-        raise ValueError("Выбранная клетка не найдена.")
-
-    # Создаём задание для стартовой клетки
-
-    task = create_player_task(player_id, cell_id)
-
-    # Записываем стартовую точку в маршрут
-
-    path_point = append_player_path_point(
-        player_id,
-        cell_id
-    )
-
-    return {
-        "success": True,
-        "cell_id": cell_id,
-        "task": task["task"],
-        "path_order": path_point["order"],
-        "path_date": path_point["date"]
-    }
+    plans = {}
+    for cid, pos in coords.items():
+        if cid in FINISHES or (existing_start is not None and cid != existing_start):
+            continue
+        candidates = []
+        for end in FINISHES:
+            moves = max(abs(a-b) for a, b in zip(pos, coords[end]))
+            # Уже начатые маршруты сохраняют прежнюю цель, даже если путь длиннее.
+            if moves == ROUTE_MOVES or (cid == existing_start and moves > ROUTE_MOVES):
+                candidates.append((moves, int(end)))
+        if candidates:
+            # При равенстве расстояний всегда выбираем меньший номер.
+            moves, end = min(candidates)
+            plans[cid] = {"finish": str(end), "length": moves + 1}
+    return plans
 
 
-# --------------------------------
-# ПЕРЕХОД ИГРОКА НА НОВУЮ КЛЕТКУ
-# --------------------------------
+def route_finish(path, cells):
+    if not path["path"]:
+        return None
+    start = path["path"][0]["cell_id"]
+    # Сохраняем завершённый статус старых маршрутов со стартом на крестике.
+    if start in FINISHES:
+        return start
+    return route_plans(cells, existing_start=start)[start]["finish"]
 
-def move_player_to_cell(player_id, target_cell_id):
 
-    player_id = normalize_player_id(player_id)
-    target_cell_id = str(target_cell_id).strip()
+def select_player_start_cell(player_id, cell_id, variant=""):
+    return save_move(player_id, cell_id, start=True, variant=variant)
 
-    if not player_id:
-        raise ValueError("Не указан Player_ID.")
 
-    if not target_cell_id:
-        raise ValueError("Не указана клетка.")
+def move_player_to_cell(player_id, target_cell_id, variant=""):
+    return save_move(player_id, target_cell_id, start=False, variant=variant)
 
-    # Получаем текущий маршрут
 
-    player_path = load_player_path(player_id)
-
+def validate_move(player_id, target_cell_id, player_path, task_records, cells):
     current_cell_id = player_path["current_cell_id"]
 
     if current_cell_id is None:
@@ -930,9 +875,10 @@ def move_player_to_cell(player_id, target_cell_id):
             "Сначала выберите стартовую клетку."
         )
 
-    # Проверяем, отправлено ли задание текущей клетки
+    if current_cell_id == route_finish(player_path, cells):
+        raise ValueError("Вы уже достигли финиша.")
 
-    task_records = get_worksheets()["tasks"].get_all_records()
+    # Проверяем, отправлено ли задание текущей клетки
 
     current_task = None
 
@@ -972,8 +918,6 @@ def move_player_to_cell(player_id, target_cell_id):
 
     # Находим текущую и выбранную клетки
 
-    cells = load_cells()
-
     current_cell = None
     target_cell = None
 
@@ -1004,184 +948,90 @@ def move_player_to_cell(player_id, target_cell_id):
             "Можно переходить только на соседнюю клетку."
         )
 
-    # Записываем переход в лист «Пути»
 
-    path_point = append_player_path_point(
-        player_id,
-        target_cell_id
-    )
-
-    # Создаём новое задание для выбранной клетки
-
-    task = create_player_task(
-        player_id,
-        target_cell_id
-    )
-
+def prepare_row(tables, name, record):
+    headers, records = tables[name]
+    missing = record.keys() - set(headers)
+    if missing:
+        raise ValueError(f"В листе «{name}» нет столбцов {', '.join(sorted(missing))}.")
+    index = next_row(records)
+    records[index - 2:index - 1] = [record]
     return {
-        "success": True,
-        "player_id": player_id,
-        "cell_id": target_cell_id,
-        "order": path_point["order"],
-        "date": path_point["date"],
-        "task": task["task"]
+        "range": f"'{name}'!A{index}",
+        "values": [[record.get(header, "") for header in headers]]
     }
 
 
-# --------------------------------
-# ПОЛУЧЕНИЕ ЗАДАНИЯ ПО CELL_ID
-# --------------------------------
-
-def load_cell_task(cell_id):
-
-    worksheet = get_worksheets()["cells"]
-    records = worksheet.get_all_records()
-
-    target_cell_id = str(cell_id).strip()
-
-    for record in records:
-
-        record_cell_id = str(
-            record.get("Cell_ID", "")
-        ).strip()
-
-        if record_cell_id == target_cell_id:
-
-            task_text = str(
-                record.get("Задание", "")
-            ).strip()
-
-            if not task_text:
-                raise ValueError(
-                    f"Для клетки {target_cell_id} не задан текст задания."
-                )
-
-            return task_text
-
-    raise ValueError(
-        f"Клетка {target_cell_id} не найдена."
-    )
-
-
-# --------------------------------
-# СОЗДАНИЕ ЗАДАНИЯ ИГРОКУ ПРИ ВЫБОРЕ КЛЕТКИ
-# --------------------------------
-
-def create_player_task(player_id, cell_id):
-
+def save_move(player_id, cell_id, *, start, variant=""):
     player_id = normalize_player_id(player_id)
     cell_id = str(cell_id).strip()
+    if not player_id or not cell_id:
+        raise ValueError("Не указан игрок или клетка.")
 
-    if not player_id:
-        raise ValueError("Не указан Player_ID.")
+    with _move_lock:
+        tables = read_game_tables()
+        path = load_player_path(player_id, tables["Пути"][1])
+        tasks = tables["Задания"][1]
+        cells = load_cells(tables["Клетки"][1])
+        if start:
+            if path["current_cell_id"] is not None:
+                raise ValueError("Стартовая клетка уже выбрана.")
+        else:
+            validate_move(player_id, cell_id, path, tasks, cells)
 
-    if not cell_id:
-        raise ValueError("Не указан Cell_ID.")
+        target = next((c for c in cells if str(c["cell_id"]).strip() == cell_id), None)
+        if target is None:
+            raise ValueError("Выбранная клетка не найдена.")
+        if start and cell_id in FINISHES:
+            raise ValueError("Эта сота зарезервирована для финиша.")
+        if start and cell_id not in route_plans(cells):
+            raise ValueError(f"Кратчайший маршрут должен включать ровно {ROUTE_CELLS} сот, считая старт и финиш.")
+        options = target["variants"]
+        if options and (not isinstance(variant, str) or variant not in options):
+            raise ValueError("Выберите один из двух вариантов задания.")
+        if not options and variant:
+            raise ValueError("У этой соты нет вариантов задания.")
+        task_text = options[variant] if options else target["task"]
+        if not task_text:
+            raise ValueError(f"Для клетки {cell_id} не задан текст задания.")
 
-    # Получаем текст задания из листа «Клетки»
+        order = len(path["path"]) + 1
+        date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        path_index = next_row(tables["Пути"][1])
+        updates = [prepare_row(tables, "Пути", {
+            "Player_ID": player_id, "Cell_ID": cell_id,
+            "Порядок": order, "Дата перехода": date
+        })]
+        existing = next((t for t in tasks
+                         if normalize_player_id(t.get("Player_ID")) == player_id
+                         and normalize_player_id(t.get("Cell_ID")) == cell_id), None)
+        if existing is None:
+            updates.append(prepare_row(tables, "Задания", {
+                "Player_ID": player_id, "Cell_ID": cell_id,
+                "Ссылка на задание": "", "Дата принятия": "", "Дата сдачи": "",
+                **({"Вариант": variant} if options else {}),
+                "Сдано": False, "Принято": False
+            }))
+        elif is_true_flag(existing.get("Сдано")):
+            raise ValueError("Задание по этой клетке уже отправлено.")
 
-    task_text = load_cell_task(cell_id)
+        elif options and str(existing.get("Вариант") or "") != variant:
+            raise ValueError("Для этой соты уже есть другая запись задания.")
 
-    worksheet = get_worksheets()["tasks"]
-
-    headers = worksheet.row_values(1)
-
-    required_headers = [
-        "Player_ID",
-        "Cell_ID",
-        "Ссылка на задание",
-        "Дата принятия",
-        "Дата сдачи",
-        "Сдано",
-        "Принято"
-    ]
-
-    for header in required_headers:
-
-        if header not in headers:
-            raise ValueError(
-                f"В листе «Задания» отсутствует столбец «{header}»."
-            )
-
-    records = worksheet.get_all_records()
-
-    # Проверяем, не создавалось ли уже такое задание
-
-    for row_number, record in enumerate(records, start=2):
-
-        record_player_id = normalize_player_id(
-            record.get("Player_ID", "")
-        )
-
-        record_cell_id = normalize_player_id(
-            record.get("Cell_ID", "")
-        )
-
-        if (
-            record_player_id == player_id
-            and record_cell_id == cell_id
-        ):
-
-            is_submitted = is_true_flag(
-                record.get("Сдано", False)
-            )
-
-            if is_submitted:
-                raise ValueError(
-                    "Задание по этой клетке уже отправлено."
-                )
-
-            return {
-                "success": True,
-                "player_id": player_id,
-                "cell_id": cell_id,
-                "task": task_text,
-                "row": row_number
-            }
-
-    # Создаём новую запись
-
-    row_data = {
-        "Player_ID": player_id,
-        "Cell_ID": cell_id,
-        "Ссылка на задание": "",
-        "Дата принятия": "",
-        "Дата сдачи": "",
-        "Сдано": "FALSE",
-        "Принято": "FALSE"
-    }
-
-    row = [
-        row_data.get(header, "")
-        for header in headers
-    ]
-
-    # Ищем свободную строку по Player_ID и Cell_ID.
-    # FALSE в служебных столбцах не мешают поиску.
-
-    target_row = find_first_free_row(
-        worksheet,
-        ["Player_ID", "Cell_ID"]
-    )
-
-    worksheet.update(
-        f"A{target_row}",
-        [row],
-        value_input_option="USER_ENTERED"
-    )
-
-    return {
-        "success": True,
-        "player_id": player_id,
-        "cell_id": cell_id,
-        "task": task_text,
-        "row": target_row
-    }
-
-
-# --------------------------------
-# ОТПРАВКА ССЫЛКИ НА ЗАДАНИЕ
-# --------------------------------
+        # Готовим ответ до записи. После неё чтений и повторных записей нет.
+        result = {
+            "success": True, "player_id": player_id, "cell_id": cell_id,
+            "task": task_text, "order": order, "date": date,
+            "path_order": order, "path_date": date,
+            **player_state(player_id, tables)
+        }
+        connect_to_google_sheets().values_batch_update({
+            "valueInputOption": "USER_ENTERED", "data": updates
+        })
+        update_position(player_id, position={
+            "cell_id": cell_id, "order": order, "arrival": (date, path_index)
+        })
+        return result
 
 
 def submit_player_task(player_id, cell_id, task_url):

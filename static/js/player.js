@@ -20,7 +20,7 @@ document.addEventListener("DOMContentLoaded", function () {
         "#F9A825", "#E65100", "#BF360C", "#455A64"
     ];
 
-    const { byId, art, compact, paintCell, hexagons, cellCenters,
+    const { byId, art, compact, paintCell, loadTile, paintTile, focusCell, hexagons, cellCenters,
         svgNS, trail, arrowHead, directionLayer, playerLayer } =
         createJourneyMap(selectCellAtPointer, () => currentCellId);
 
@@ -32,7 +32,21 @@ document.addEventListener("DOMContentLoaded", function () {
     let visitedCells = new Set();
 
     let pathLoaded = false;
-    let pathLoading = false;
+    let approved = null;
+    const waiting = "Заявка на рассмотрении. Выбрать соту можно после одобрения мастером.";
+    document.addEventListener("viewer-status", event => {
+        if (approved === null || tasksLoading) return;
+        if (event.detail.master) {
+            tasksPanel.textContent = "Вы назначены мастером. Выйдите и войдите снова.";
+            pathLoaded = false;
+            return;
+        }
+        if (approved !== event.detail.approved) loadTasks(true).catch(console.error);
+    });
+    let starts = new Set();
+    let finish = null;
+    let routes = {};
+    let choices = {};
 
     let pendingCellId = null;
 
@@ -98,6 +112,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function areCellsNeighborsClient(currentId, targetId) {
 
+        if (String(currentId) === finish) return false;
         const currentHexagon = hexagons.get(String(currentId));
         const targetHexagon = hexagons.get(String(targetId));
 
@@ -142,8 +157,10 @@ document.addEventListener("DOMContentLoaded", function () {
                 "available-cell"
             );
 
+            const eligible = currentCellId === null && starts.has(cellId);
+            hexagon.classList.toggle("start-cell", eligible);
             if (currentCellId === null) {
-                hexagon.style.fill = "#ffffff";
+                hexagon.style.setProperty("--start-color", currentPlayerColor || "#ffdd7d");
                 return;
             }
 
@@ -203,18 +220,30 @@ document.addEventListener("DOMContentLoaded", function () {
                 shape("polyline", {points: coords, fill: "none", stroke, "stroke-width": width});
             }
         }
+        const goal = cellCenters.get(finish);
+        if (goal && currentCellId !== finish) {
+            const {x, y} = goal;
+            const transform = "translate(" + x + " " + y + ")";
+            shape("ellipse", {cx:x-10, cy:y+18, rx:10, ry:4, fill:"#102940aa"});
+            shape("path", {transform, d:"M-10 18 V-19", stroke:"#17263a", "stroke-width":6,
+                "stroke-linecap":"round"});
+            shape("path", {transform, d:"M-10 18 V-19", stroke:"#ffe3a2", "stroke-width":3});
+            shape("path", {transform, d:"M-9 -17 C2 -24 7 -10 22 -17 L15 -6 L22 2 C7 9 2 -5 -9 2 Z",
+                fill:"#cf2437", stroke:"#fff1bf", "stroke-linejoin":"round", "stroke-width":2});
+            shape("circle", {cx:x-10, cy:y-20, r:3.3, fill:"#ffdc85", stroke:"#532f14"});
+        }
         for (const task of playerTasks) {
             const id = String(task.cell_id);
             const center = cellCenters.get(id);
             if (!center) continue;
             const state = taskState(task);
             if (state === "in-progress" && id === currentCellId) continue;
-            const x = center.x + (id === currentCellId ? 15 : 0);
-            const y = center.y - (id === currentCellId ? 15 : 0);
+            const x = center.x;
+            const y = center.y + (id === currentCellId ? 20 : 0);
             const [fill, icon] = {completed:["#106552","✓"], pending:["#285382","◷"],
                 rejected:["#903d43","!"], "in-progress":["#634818","✎"]}[state];
-            shape("circle", {cx:x, cy:y, r:13, fill, stroke:"#ffe8ad", "stroke-width":2});
-            shape("text", {x, y:y+6, fill:"white", "text-anchor":"middle", "font-size":18}).textContent = icon;
+            shape("circle", {cx:x, cy:y, r:id === currentCellId ? 9 : 12, fill, stroke:"#ffe8ad", "stroke-width":2});
+            shape("text", {x, y:y+5, fill:"white", "text-anchor":"middle", "font-size":id === currentCellId ? 14 : 17}).textContent = icon;
         }
     }
 
@@ -232,10 +261,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
         marker.setAttribute("cx", center.x);
         marker.setAttribute("cy", center.y);
-        marker.setAttribute("r", "7");
+        marker.setAttribute("r", "6.5");
         marker.setAttribute("fill", currentPlayerColor || "#333333");
         marker.setAttribute("stroke", "#ffffff");
-        marker.setAttribute("stroke-width", "2");
+        marker.setAttribute("stroke-width", "1");
         marker.setAttribute("class", "player-map-marker");
 
         playerLayer.appendChild(marker);
@@ -320,42 +349,19 @@ document.addEventListener("DOMContentLoaded", function () {
     // ЗАГРУЗКА МАРШРУТА
     // ============================================================
 
-    async function loadPlayerPath() {
-
-        if (pathLoading) return;
-
-        pathLoading = true;
-
-        try {
-
-            const data = await apiRequest("/api/player/path");
-
-            playerPath = data.path || [];
-
-            currentCellId =
-                data.current_cell_id !== null &&
-                    data.current_cell_id !== undefined
-                    ? String(data.current_cell_id)
-                    : null;
-
-            visitedCells = new Set(
-                (data.visited_cells || []).map(String)
-            );
-
-            pathLoaded = true;
-
-            renderPlayerPath();
-
-            console.log(
-                "Маршрут игрока загружен:",
-                playerPath.length,
-                "переходов"
-            );
-
-        } finally {
-
-            pathLoading = false;
-        }
+    function applyPlayerState(data) {
+        approved = data.approved !== false;
+        starts = new Set(data.starts || []);
+        finish = data.finish || null;
+        routes = data.routes || {};
+        choices = data.choices || {};
+        playerPath = data.path || [];
+        currentCellId = data.current_cell_id == null ? null : String(data.current_cell_id);
+        visitedCells = new Set((data.visited_cells || []).map(String));
+        playerTasks = data.tasks || [];
+        pathLoaded = tasksLoaded = true;
+        updateCurrentTask();
+        renderTasks(playerTasks);
     }
 
     // ============================================================
@@ -404,11 +410,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
             const data = await apiRequest("/api/player/tasks");
 
-            playerTasks = data.tasks || [];
-            tasksLoaded = true;
-
-            updateCurrentTask();
-            renderTasks(playerTasks);
+            applyPlayerState(data);
 
         } finally {
 
@@ -470,15 +472,31 @@ document.addEventListener("DOMContentLoaded", function () {
         return isTrueFlag(task.accepted) ? "completed" : "pending";
     }
 
+    function taskHeading(task) {
+        const name = task.task_title;
+        if (name && name !== task.variant + " · Сота " + task.cell_id) return name;
+        return "Задание № " + (task.variant || task.cell_id);
+    }
+
     function renderTasks(tasks) {
         const list = document.createElement("div");
         list.className = "player-task-list";
         tasksPanel.replaceChildren(list);
         detailButton.hidden = !tasks.length;
         if (!tasks.length) {
-            list.textContent = "Выберите стартовую соту на карте.";
+            list.textContent = !approved ? waiting : "Выберите подсвеченную соту. От неё до вашего финиша ровно 7 сот, включая старт и финиш.";
             showDetail(false);
             return;
+        }
+        if (finish) {
+            const goal = document.createElement("button");
+            goal.className = "route-goal";
+            goal.textContent = (finish === currentCellId ? "Финиш достигнут · " : "Показать финиш · ") + finish;
+            goal.onclick = () => {
+                if (compact.matches) panel(profileButton, profileWindow, false);
+                focusCell(finish);
+            };
+            list.appendChild(goal);
         }
         const firstLoad = selectedId === null;
         for (const task of tasks) {
@@ -491,7 +509,7 @@ document.addEventListener("DOMContentLoaded", function () {
             thumb.textContent = id;
             paintCell(thumb, id);
             const name = document.createElement("strong");
-            name.textContent = task.task_title || "Сота " + id;
+            name.textContent = taskHeading(task);
             const status = document.createElement("small");
             status.className = taskState(task);
             status.textContent = task.status || "В работе";
@@ -521,7 +539,7 @@ document.addEventListener("DOMContentLoaded", function () {
         detail.scrollTop = 0;
         const title = document.createElement("div");
         title.className = "player-task-title";
-        title.textContent = task.task_title || "Сота " + selectedId;
+        title.textContent = taskHeading(task);
 
         item.appendChild(title);
 
@@ -714,7 +732,7 @@ document.addEventListener("DOMContentLoaded", function () {
     Object.assign(moveOverlay.style, {
         display: "none",
         position: "fixed",
-        inset: "0",
+        top: 0, bottom: 0, left: 0, right: 0,
         zIndex: "10001",
         alignItems: "center",
         justifyContent: "center",
@@ -778,32 +796,15 @@ document.addEventListener("DOMContentLoaded", function () {
     moveConfirmButton.type = "button";
     moveConfirmButton.textContent = "Перейти";
 
-    [moveCancelButton, moveConfirmButton].forEach(function (button) {
-
-        Object.assign(button.style, {
-            flex: "1",
-            height: "38px",
-            border: "1px solid #cccccc",
-            borderRadius: "5px",
-            background: "#ffffff",
-            color: "#444444",
-            fontFamily: "inherit",
-            fontSize: "13px",
-            cursor: "pointer"
-        });
-    });
-
-    Object.assign(moveConfirmButton.style, {
-        background: "#333333",
-        borderColor: "#333333",
-        color: "#ffffff"
-    });
-
-    moveActions.appendChild(moveCancelButton);
-    moveActions.appendChild(moveConfirmButton);
+    moveConfirmButton.className = "move-primary";
+    moveCancelButton.className = "move-secondary";
+    moveActions.append(moveConfirmButton, moveCancelButton);
 
     moveWindow.appendChild(moveTitle);
     moveWindow.appendChild(moveDescription);
+    const variants = document.createElement("section");
+    variants.className = "move-variants";
+    moveWindow.appendChild(variants);
     moveWindow.appendChild(moveError);
     moveWindow.appendChild(moveActions);
 
@@ -812,6 +813,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function openMoveDialog(cellId, errorMessage = "") {
 
+        variants.replaceChildren();
         pendingCellId = errorMessage ? null : String(cellId);
 
         moveError.textContent = errorMessage;
@@ -819,27 +821,57 @@ document.addEventListener("DOMContentLoaded", function () {
         if (errorMessage) {
 
             moveTitle.textContent = "Переход невозможен";
-            moveDescription.textContent = "Выберите другую клетку.";
+            moveDescription.textContent = "";
 
             moveConfirmButton.style.display = "none";
             moveCancelButton.textContent = "Закрыть";
 
         } else {
 
+            loadTile(cellId);
             moveTitle.textContent = "Перейти на клетку?";
 
             moveDescription.textContent =
                 `Вы действительно хотите перейти на клетку № ${cellId}?`;
 
+            if (cellId === finish) {
+                moveTitle.textContent = "Финиш · Сота " + cellId;
+                moveDescription.textContent = "После перехода на эту соту маршрут закончится. Перейти?";
+            }
+            if (choices[cellId]) {
+                moveTitle.textContent = "Сота " + cellId + " · Выберите задание";
+                moveDescription.textContent = "После перехода изменить выбор нельзя.";
+                for (const [id, text] of Object.entries(choices[cellId])) {
+                    const label = document.createElement("label");
+                    const radio = document.createElement("input");
+                    radio.type = "radio";
+                    radio.name = "variant";
+                    radio.value = id;
+                    radio.disabled = !text;
+                    const description = document.createElement("span");
+                    description.textContent = id + " · " + (text || "Задание недоступно");
+                    label.append(radio, description);
+                    variants.appendChild(label);
+                }
+            }
+            const plan = routes[cellId];
+            if (currentCellId === null && plan) {
+                if (!choices[cellId]) moveTitle.textContent = "Старт · Сота " + cellId;
+                moveDescription.textContent = "Ваш финиш — сота " + plan.finish +
+                    ". Кратчайший маршрут — " + plan.length + " сот, включая старт и финиш." +
+                    (choices[cellId] ? " После перехода изменить задание нельзя." : "");
+            }
             moveConfirmButton.style.display = "block";
             moveCancelButton.textContent = "Передумать";
         }
 
         moveOverlay.style.display = "flex";
+        (errorMessage ? moveCancelButton : moveConfirmButton).focus();
     }
 
     function closeMoveDialog() {
 
+        if (moveConfirmButton.disabled) return;
         moveOverlay.style.display = "none";
         pendingCellId = null;
 
@@ -876,6 +908,11 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         if (!pathLoaded) return;
+        if (!approved) {
+            openMoveDialog("", waiting);
+            moveTitle.textContent = "Ждём одобрения";
+            return;
+        }
 
         const targetCellId = String(
             target.getAttribute("data-cell-id")
@@ -889,7 +926,13 @@ document.addEventListener("DOMContentLoaded", function () {
 
         if (currentCellId === null) {
 
-            openMoveDialog(targetCellId);
+            openMoveDialog(targetCellId, starts.has(targetCellId) ? "" :
+                "Здесь нельзя начать маршрут. Выберите подсвеченную соту.");
+            return;
+        }
+
+        if (currentCellId === finish) {
+            openMoveDialog(targetCellId, "Вы уже достигли финиша.");
             return;
         }
 
@@ -920,50 +963,122 @@ document.addEventListener("DOMContentLoaded", function () {
     // ПОДТВЕРЖДЕНИЕ ПЕРЕХОДА
     // ============================================================
 
+    // Обе стороны принадлежат одной соте. Перемещение и поворот независимы.
+    async function revealTask(id, task, image) {
+        const cell = hexagons.get(id);
+        const dialog = document.createElement("dialog");
+        dialog.className = "task-reveal";
+        dialog.setAttribute("aria-labelledby", "reveal-heading");
+        dialog.innerHTML = `
+            <div class="tile-flight">
+                <div class="tile-turn">
+                    <div class="tile-side tile-front" aria-hidden="true"><div></div></div>
+                    <div class="tile-side tile-back">
+                        <div class="tile-content">
+                            <small></small>
+                            <section tabindex="0">
+                                <h2 id="reveal-heading"></h2>
+                                <p></p>
+                            </section>
+                            <button type="button" class="move-primary" disabled>ОК</button>
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+        const flight = dialog.querySelector(".tile-flight");
+        const turn = dialog.querySelector(".tile-turn");
+        const front = dialog.querySelector(".tile-front div");
+        if (image) {
+            paintTile(front, id, image);
+        } else {
+            // При сбое загрузки нарезки остаётся фрагмент карты.
+            paintCell(front, id);
+            if (art) front.style.backgroundImage = 'url("' + art + '")';
+        }
+        dialog.querySelector("small").textContent = "Сота " + id;
+        dialog.querySelector("h2").textContent = taskHeading(task);
+        dialog.querySelector("p").textContent = task.task_text || "Текст задания отсутствует.";
+        const ok = dialog.querySelector("button");
+        const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        function origin() {
+            const box = cell.getBoundingClientRect();
+            const tile = flight.getBoundingClientRect();
+            const dx = box.left + box.width / 2 - tile.left - tile.width / 2;
+            const dy = box.top + box.height / 2 - tile.top - tile.height / 2;
+            return "translate(" + dx + "px," + dy + "px) scale(" + box.width / tile.width + ")";
+        }
+        async function animate(node, frames, duration) {
+            if (reduce || !node.animate) return;
+            const motion = node.animate(frames, {duration, easing:"cubic-bezier(.36,.03,.19,1)"});
+            await motion.finished;
+        }
+        document.body.appendChild(dialog);
+        try {
+            dialog.addEventListener("cancel", e => e.preventDefault());
+            dialog.showModal();
+            cell.classList.add("lifted-cell");
+            await animate(flight, [{transform:origin()}, {transform:"translate(0,0) scale(1)"}], 620);
+            if (!reduce) await new Promise(resolve => setTimeout(resolve, 180));
+            turn.style.transform = "rotateY(180deg)";
+            await animate(turn, [{transform:"rotateY(0deg)"}, {transform:"rotateY(180deg)"}], 580);
+            ok.disabled = false;
+            ok.focus({preventScroll:true});
+            await new Promise(resolve => ok.addEventListener("click", resolve, {once:true}));
+            ok.disabled = true;
+            turn.style.transform = "rotateY(0deg)";
+            await animate(turn, [{transform:"rotateY(180deg)"}, {transform:"rotateY(0deg)"}], 400);
+            dialog.classList.add("returning");
+            await animate(flight, [{transform:"translate(0,0) scale(1)"}, {transform:origin()}], 510);
+        } finally {
+            cell.classList.remove("lifted-cell");
+            dialog.remove();
+        }
+    }
+
     moveConfirmButton.addEventListener("click", async function () {
-
-        if (!pendingCellId) return;
-
-        moveConfirmButton.disabled = true;
+        if (!pendingCellId || moveConfirmButton.disabled) return;
+        const id = pendingCellId;
+        const variant = variants.querySelector("input:checked")?.value || "";
+        if (choices[id] && !variant) {
+            moveError.textContent = "Выберите один из двух вариантов.";
+            return;
+        }
+        const inputs = variants.querySelectorAll("input:not(:disabled)");
+        inputs.forEach(input => input.disabled = true);
+        moveConfirmButton.disabled = moveCancelButton.disabled = true;
         moveConfirmButton.textContent = "Сохранение...";
         moveError.textContent = "";
-
+        let state, image;
         try {
-
-            const isFirstCell = currentCellId === null;
-
-            const endpoint = isFirstCell
-                ? "/api/player/select-cell"
-                : "/api/player/move";
-
-            await apiRequest(endpoint, {
-
+            const endpoint = currentCellId === null ? "/api/player/select-cell" : "/api/player/move";
+            state = await apiRequest(endpoint, {
                 method: "POST",
-
-                body: JSON.stringify({
-                    cell_id: pendingCellId
-                })
+                body: JSON.stringify({cell_id:id, variant})
             });
-
-            closeMoveDialog();
-
-            tasksLoaded = false;
-
-            await loadPlayerPath();
-            await loadTasks(true);
-
-            switchProfileTab("tasks");
-            if (currentTask) selectTask(currentTask, true);
-
+            moveConfirmButton.textContent = "Открываем...";
+            image = await Promise.race([
+                loadTile(id),
+                new Promise(resolve => setTimeout(() => resolve(null), 3000))
+            ]);
         } catch (error) {
-
-            console.error("Ошибка перехода:", error);
-
             moveError.textContent = error.message;
-
-            moveConfirmButton.disabled = false;
+            return;
+        } finally {
+            moveConfirmButton.disabled = moveCancelButton.disabled = false;
             moveConfirmButton.textContent = "Перейти";
+            inputs.forEach(input => input.disabled = false);
         }
+        closeMoveDialog();
+        // Ход уже сохранён. Ошибка анимации не должна приводить к повторной записи.
+        const task = state.tasks.find(item => String(item.cell_id) === id);
+        try {
+            if (task) await revealTask(id, task, image);
+        } catch (error) {
+            console.error("Не удалось показать карточку задания", error);
+        }
+        applyPlayerState(state);
+        switchProfileTab("tasks");
+        if (currentTask) selectTask(currentTask, true);
     });
 
     // ============================================================
@@ -1051,9 +1166,8 @@ document.addEventListener("DOMContentLoaded", function () {
                 avatar.style.backgroundColor = master.color;
             }
 
-            const name = document.createElement("span");
-            name.className = "player-list-name";
-            name.textContent = master.name || "Мастер";
+            const name = profileName(master.name || "Мастер", master.vk);
+            name.classList.add("player-list-name");
 
             identity.appendChild(avatar);
             identity.appendChild(name);
@@ -1367,8 +1481,6 @@ document.addEventListener("DOMContentLoaded", function () {
         try {
 
             await initializePlayerColor();
-
-            await loadPlayerPath();
 
             await loadTasks(true);
 

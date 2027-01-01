@@ -1,10 +1,13 @@
 
 import os
+import secrets
+import accounts
 
 from datetime import timedelta
 
 from flask import (
     Flask,
+    jsonify,
     render_template,
     request,
     redirect,
@@ -12,10 +15,7 @@ from flask import (
     session
 )
 
-from google_sheets import (
-    find_master_by_credentials,
-    find_player_by_credentials
-)
+from google_sheets import map_players, viewer_status
 
 from master import master_bp
 from player import player_bp
@@ -23,10 +23,7 @@ from player import player_bp
 
 app = Flask(__name__)
 
-app.secret_key = os.environ.get(
-    "FLASK_SECRET_KEY",
-    "local-development-key-change-before-deploy"
-)
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
 
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
@@ -74,12 +71,31 @@ def index():
     if is_logged_in():
         return redirect(get_profile_url())
 
-    return render_template("index.html")
+    return render_template("index.html", registered=session.pop("registered", ""))
 
 
 # --------------------------------
 # ОБРАБОТКА ВХОДА
 # --------------------------------
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if is_logged_in():
+        return redirect(get_profile_url())
+    if request.method == "GET":
+        return render_template("index.html", registering=True)
+    name = request.form.get("login", "").strip()
+    vk = request.form.get("vk", "")
+    try:
+        accounts.register(name, request.form.get("password", ""), vk)
+    except ValueError as exc:
+        return render_template("index.html", registering=True, error=str(exc), name=name, vk=vk), 400
+    except Exception:
+        return render_template("index.html", registering=True, name=name, vk=vk,
+                               error="Не удалось подтвердить регистрацию. Проверьте вход или повторите позже."), 503
+    session["registered"] = name
+    return redirect(url_for("index"))
+
 
 @app.route("/login", methods=["POST"])
 def login():
@@ -96,19 +112,8 @@ def login():
 
     try:
 
-        player = find_master_by_credentials(
-            login_value,
-            password_value
-        )
-
-        is_master = player is not None
-
-        if player is None:
-
-            player = find_player_by_credentials(
-                login_value,
-                password_value
-            )
+        player = accounts.authenticate(login_value, password_value)
+        is_master = bool(player and player["master"])
 
     except Exception:
 
@@ -148,8 +153,22 @@ def login():
 
 
 # --------------------------------
-# ВЫХОД ИЗ АККАУНТА
+# ПОЗИЦИИ ИГРОКОВ
 # --------------------------------
+
+@app.get("/api/map/players")
+def get_map_players():
+    if not is_logged_in():
+        return jsonify(success=False), 401
+    try:
+        players = map_players(session["player_id"])
+    except Exception:
+        app.logger.exception("Ошибка обновления позиций игроков")
+        return jsonify(success=False), 503
+    response = jsonify(success=True, players=players, viewer=viewer_status(session["player_id"]))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
 
 @app.route("/logout")
 def logout():

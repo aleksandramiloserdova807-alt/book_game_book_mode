@@ -71,8 +71,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         playerInfo.className = "master-pending-task-info";
 
-        playerInfo.textContent =
-            `${task.player_name || "Игрок"} · Сота ${task.cell_id}`;
+        playerInfo.append(profileName(task.player_name || "Игрок", task.vk), " · Сота " + task.cell_id);
 
         card.appendChild(playerInfo);
 

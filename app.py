@@ -140,6 +140,8 @@ def login():
     session["player_id"] = player["player_id"]
     session["player_name"] = player["name"]
     session["is_master"] = is_master
+    if is_master:
+        session["master_color"] = player.get("color", "")
     session.permanent = True
 
     return redirect(get_profile_url())

@@ -57,12 +57,13 @@ document.addEventListener("DOMContentLoaded", function () {
         const card = document.createElement("div");
 
         card.className = "master-pending-task";
+        document.dispatchEvent(new CustomEvent("master-card", {detail: {card, task}}));
 
         const taskText = document.createElement("div");
 
         taskText.className = "master-pending-task-text";
         taskText.textContent =
-            task.task || "                       .";
+            task.task || "Текст задания не найден.";
 
         card.appendChild(taskText);
 
@@ -71,7 +72,7 @@ document.addEventListener("DOMContentLoaded", function () {
         playerInfo.className = "master-pending-task-info";
 
         playerInfo.textContent =
-            `${task.player_name || "     "}            ${task.cell_id}`;
+            `${task.player_name || "Игрок"} · Сота ${task.cell_id}`;
 
         card.appendChild(playerInfo);
 
@@ -85,7 +86,7 @@ document.addEventListener("DOMContentLoaded", function () {
             link.href = taskUrl;
             link.target = "_blank";
             link.rel = "noopener noreferrer";
-            link.textContent = "                     ";
+            link.textContent = "Открыть работу";
 
             card.appendChild(link);
 
@@ -94,7 +95,7 @@ document.addEventListener("DOMContentLoaded", function () {
             const missingLink = document.createElement("div");
 
             missingLink.className = "master-pending-task-no-link";
-            missingLink.textContent = "                           .";
+            missingLink.textContent = "Ссылка недоступна.";
 
             card.appendChild(missingLink);
         }
@@ -166,7 +167,7 @@ document.addEventListener("DOMContentLoaded", function () {
         } catch (error) {
 
             console.error(
-                "                                  :",
+                "Ошибка загрузки заданий",
                 error
             );
 
@@ -186,7 +187,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const cellId = String(task.cell_id || "").trim();
 
         if (!playerId || !cellId) {
-            alert("                                       .");
+            alert("Не указан игрок или номер соты.");
             return;
         }
 
@@ -209,16 +210,17 @@ document.addEventListener("DOMContentLoaded", function () {
 
             if (!response.ok || !data.success) {
                 throw new Error(
-                    data.error || "                          ."
+                    data.error || "Не удалось вернуть задание."
                 );
             }
 
+            document.dispatchEvent(new Event("review-changed"));
             await loadRejectedTasks();
 
         } catch (error) {
-            alert(error.message || "                       .");
+            alert(error.message || "Ошибка возврата задания.");
             button.disabled = false;
-            button.textContent = "                     ";
+            button.textContent = "Вернуть на выполнение";
         }
     }
 

@@ -14,6 +14,7 @@ from flask import (
 )
 
 from google_sheets import (
+    MAP_COLUMNS, MAP_ROWS,
     load_cells,
     load_master_players,
     get_worksheets,
@@ -870,6 +871,7 @@ def get_tasks():
 
             tasks.append({
                 "cell_id": cell["cell_id"],
+                "task_title": cell.get("task_title", ""),
                 "task": task_text
             })
 
@@ -905,7 +907,7 @@ def get_cell(column, row):
             "error": "Требуется авторизация."
         }), 401
 
-    if not (1 <= column <= 27 and 1 <= row <= 18):
+    if not (1 <= column <= MAP_COLUMNS and 1 <= row <= MAP_ROWS):
 
         return jsonify({
             "success": False,

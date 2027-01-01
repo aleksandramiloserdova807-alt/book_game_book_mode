@@ -89,6 +89,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const card = document.createElement("div");
 
         card.className = "master-pending-task";
+        document.dispatchEvent(new CustomEvent("master-card", {detail: {card, task}}));
 
         // Текст задания.
 
@@ -256,6 +257,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
             // Убираем проверенное задание из списка.
 
+            document.dispatchEvent(new Event("review-changed"));
             card.remove();
 
             updateEmptyMessage();

@@ -271,6 +271,7 @@ def find_master_by_credentials(login, password):
                 "player_id": normalize_player_id(
                     record.get("Player_ID", "")
                 ),
+                "color": str(record.get("Цвет игрока") or "").strip(),
                 "name": str(
                     record.get("Имя игрока", "")
                 ).strip()
@@ -386,6 +387,7 @@ def load_cells():
             "cell_id": record["Cell_ID"],
             "column": record["Столбец"],
             "row": record["Строка"],
+            "task_title": str(record.get("Название задания") or "").strip(),
             "task": record["Задание"]
         })
 

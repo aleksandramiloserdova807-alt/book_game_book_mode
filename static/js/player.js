@@ -212,9 +212,14 @@ document.addEventListener("DOMContentLoaded", function () {
         const goal = cellCenters.get(finish);
         if (goal && currentCellId !== finish) {
             const {x, y} = goal;
-            shape("circle", {cx:x, cy:y, r:18, fill:"#901e25", stroke:"#fff3cf", "stroke-width":3});
-            shape("path", {d:"M-8 -8 L8 8 M-8 8 L8 -8", transform:"translate("+x+" "+y+")",
-                stroke:"white", "stroke-width":5, "stroke-linecap":"round"});
+            const transform = "translate(" + x + " " + y + ")";
+            shape("ellipse", {cx:x-10, cy:y+18, rx:10, ry:4, fill:"#102940aa"});
+            shape("path", {transform, d:"M-10 18 V-19", stroke:"#17263a", "stroke-width":6,
+                "stroke-linecap":"round"});
+            shape("path", {transform, d:"M-10 18 V-19", stroke:"#ffe3a2", "stroke-width":3});
+            shape("path", {transform, d:"M-9 -17 C2 -24 7 -10 22 -17 L15 -6 L22 2 C7 9 2 -5 -9 2 Z",
+                fill:"#cf2437", stroke:"#fff1bf", "stroke-linejoin":"round", "stroke-width":2});
+            shape("circle", {cx:x-10, cy:y-20, r:3.3, fill:"#ffdc85", stroke:"#532f14"});
         }
         for (const task of playerTasks) {
             const id = String(task.cell_id);
@@ -455,6 +460,12 @@ document.addEventListener("DOMContentLoaded", function () {
         return isTrueFlag(task.accepted) ? "completed" : "pending";
     }
 
+    function taskHeading(task) {
+        const name = task.task_title;
+        if (name && name !== task.variant + " · Сота " + task.cell_id) return name;
+        return "Задание № " + (task.variant || task.cell_id);
+    }
+
     function renderTasks(tasks) {
         const list = document.createElement("div");
         list.className = "player-task-list";
@@ -486,7 +497,7 @@ document.addEventListener("DOMContentLoaded", function () {
             thumb.textContent = id;
             paintCell(thumb, id);
             const name = document.createElement("strong");
-            name.textContent = task.task_title || "Сота " + id;
+            name.textContent = taskHeading(task);
             const status = document.createElement("small");
             status.className = taskState(task);
             status.textContent = task.status || "В работе";
@@ -516,7 +527,7 @@ document.addEventListener("DOMContentLoaded", function () {
         detail.scrollTop = 0;
         const title = document.createElement("div");
         title.className = "player-task-title";
-        title.textContent = task.task_title || "Сота " + selectedId;
+        title.textContent = taskHeading(task);
 
         item.appendChild(title);
 
@@ -709,7 +720,7 @@ document.addEventListener("DOMContentLoaded", function () {
     Object.assign(moveOverlay.style, {
         display: "none",
         position: "fixed",
-        inset: "0",
+        top: 0, bottom: 0, left: 0, right: 0,
         zIndex: "10001",
         alignItems: "center",
         justifyContent: "center",
@@ -773,29 +784,9 @@ document.addEventListener("DOMContentLoaded", function () {
     moveConfirmButton.type = "button";
     moveConfirmButton.textContent = "Перейти";
 
-    [moveCancelButton, moveConfirmButton].forEach(function (button) {
-
-        Object.assign(button.style, {
-            flex: "1",
-            height: "38px",
-            border: "1px solid #cccccc",
-            borderRadius: "5px",
-            background: "#ffffff",
-            color: "#444444",
-            fontFamily: "inherit",
-            fontSize: "13px",
-            cursor: "pointer"
-        });
-    });
-
-    Object.assign(moveConfirmButton.style, {
-        background: "#333333",
-        borderColor: "#333333",
-        color: "#ffffff"
-    });
-
-    moveActions.appendChild(moveCancelButton);
-    moveActions.appendChild(moveConfirmButton);
+    moveConfirmButton.className = "move-primary";
+    moveCancelButton.className = "move-secondary";
+    moveActions.append(moveConfirmButton, moveCancelButton);
 
     moveWindow.appendChild(moveTitle);
     moveWindow.appendChild(moveDescription);
@@ -862,10 +853,12 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         moveOverlay.style.display = "flex";
+        (errorMessage ? moveCancelButton : moveConfirmButton).focus();
     }
 
     function closeMoveDialog() {
 
+        if (moveConfirmButton.disabled) return;
         moveOverlay.style.display = "none";
         pendingCellId = null;
 
@@ -952,52 +945,112 @@ document.addEventListener("DOMContentLoaded", function () {
     // ПОДТВЕРЖДЕНИЕ ПЕРЕХОДА
     // ============================================================
 
-    moveConfirmButton.addEventListener("click", async function () {
+    // Обе стороны принадлежат одной соте. Перемещение и поворот независимы.
+    async function revealTask(id, task) {
+        const cell = hexagons.get(id);
+        const dialog = document.createElement("dialog");
+        dialog.className = "task-reveal";
+        dialog.setAttribute("aria-labelledby", "reveal-heading");
+        dialog.innerHTML = `
+            <div class="tile-flight">
+                <div class="tile-turn">
+                    <div class="tile-side tile-front" aria-hidden="true"><div></div></div>
+                    <div class="tile-side tile-back">
+                        <div class="tile-content">
+                            <small></small>
+                            <section tabindex="0">
+                                <h2 id="reveal-heading"></h2>
+                                <p></p>
+                            </section>
+                            <button type="button" class="move-primary" disabled>ОК</button>
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+        const flight = dialog.querySelector(".tile-flight");
+        const turn = dialog.querySelector(".tile-turn");
+        const front = dialog.querySelector(".tile-front div");
+        paintCell(front, id);
+        if (art) front.style.backgroundImage = 'url("' + art + '")';
+        dialog.querySelector("small").textContent = "Сота " + id;
+        dialog.querySelector("h2").textContent = taskHeading(task);
+        dialog.querySelector("p").textContent = task.task_text || "Текст задания отсутствует.";
+        const ok = dialog.querySelector("button");
+        const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        function origin() {
+            const box = cell.getBoundingClientRect();
+            const tile = flight.getBoundingClientRect();
+            const dx = box.left + box.width / 2 - tile.left - tile.width / 2;
+            const dy = box.top + box.height / 2 - tile.top - tile.height / 2;
+            return "translate(" + dx + "px," + dy + "px) scale(" + box.width / tile.width + ")";
+        }
+        async function animate(node, frames, duration) {
+            if (reduce || !node.animate) return;
+            const motion = node.animate(frames, {duration, easing:"cubic-bezier(.36,.03,.19,1)"});
+            await motion.finished;
+        }
+        document.body.appendChild(dialog);
+        try {
+            dialog.addEventListener("cancel", e => e.preventDefault());
+            dialog.showModal();
+            cell.classList.add("lifted-cell");
+            await animate(flight, [{transform:origin()}, {transform:"translate(0,0) scale(1)"}], 620);
+            if (!reduce) await new Promise(resolve => setTimeout(resolve, 180));
+            turn.style.transform = "rotateY(180deg)";
+            await animate(turn, [{transform:"rotateY(0deg)"}, {transform:"rotateY(180deg)"}], 580);
+            ok.disabled = false;
+            ok.focus({preventScroll:true});
+            await new Promise(resolve => ok.addEventListener("click", resolve, {once:true}));
+            ok.disabled = true;
+            turn.style.transform = "rotateY(0deg)";
+            await animate(turn, [{transform:"rotateY(180deg)"}, {transform:"rotateY(0deg)"}], 400);
+            dialog.classList.add("returning");
+            await animate(flight, [{transform:"translate(0,0) scale(1)"}, {transform:origin()}], 510);
+        } finally {
+            cell.classList.remove("lifted-cell");
+            dialog.remove();
+        }
+    }
 
-        if (!pendingCellId) return;
+    moveConfirmButton.addEventListener("click", async function () {
+        if (!pendingCellId || moveConfirmButton.disabled) return;
+        const id = pendingCellId;
         const variant = variants.querySelector("input:checked")?.value || "";
-        if (choices[pendingCellId] && !variant) {
+        if (choices[id] && !variant) {
             moveError.textContent = "Выберите один из двух вариантов.";
             return;
         }
-
-        moveConfirmButton.disabled = true;
+        const inputs = variants.querySelectorAll("input:not(:disabled)");
+        inputs.forEach(input => input.disabled = true);
+        moveConfirmButton.disabled = moveCancelButton.disabled = true;
         moveConfirmButton.textContent = "Сохранение...";
         moveError.textContent = "";
-
+        let state;
         try {
-
-            const isFirstCell = currentCellId === null;
-
-            const endpoint = isFirstCell
-                ? "/api/player/select-cell"
-                : "/api/player/move";
-
-            const state = await apiRequest(endpoint, {
-
+            const endpoint = currentCellId === null ? "/api/player/select-cell" : "/api/player/move";
+            state = await apiRequest(endpoint, {
                 method: "POST",
-
-                body: JSON.stringify({
-                    cell_id: pendingCellId, variant
-                })
+                body: JSON.stringify({cell_id:id, variant})
             });
-
-            closeMoveDialog();
-
-            applyPlayerState(state);
-
-            switchProfileTab("tasks");
-            if (currentTask) selectTask(currentTask, true);
-
         } catch (error) {
-
-            console.error("Ошибка перехода:", error);
-
             moveError.textContent = error.message;
-
-            moveConfirmButton.disabled = false;
+            return;
+        } finally {
+            moveConfirmButton.disabled = moveCancelButton.disabled = false;
             moveConfirmButton.textContent = "Перейти";
+            inputs.forEach(input => input.disabled = false);
         }
+        closeMoveDialog();
+        // Ход уже сохранён. Ошибка анимации не должна приводить к повторной записи.
+        const task = state.tasks.find(item => String(item.cell_id) === id);
+        try {
+            if (task) await revealTask(id, task);
+        } catch (error) {
+            console.error("Не удалось показать карточку задания", error);
+        }
+        applyPlayerState(state);
+        switchProfileTab("tasks");
+        if (currentTask) selectTask(currentTask, true);
     });
 
     // ============================================================

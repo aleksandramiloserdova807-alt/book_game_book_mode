@@ -3,12 +3,12 @@ import re
 from threading import Lock
 from urllib.parse import urlsplit
 
-from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.security import check_password_hash
 
 import google_sheets as sheets
 
 _lock = Lock()
-HASH_PREFIX = "kr-hash:"
+LEGACY_HASH = re.compile(r"kr-hash:(scrypt:\d+:\d+:\d+\$[a-zA-Z0-9]+\$[0-9a-f]{128})")
 WAITING = "Заявка на рассмотрении. Выбрать соту можно после одобрения мастером."
 
 
@@ -64,8 +64,8 @@ def authenticate(login, password):
         if not uid(row) or row.get("Логин", "").strip() != login:
             continue
         saved = row.get("Пароль", "")
-        valid = (check_password_hash(saved[len(HASH_PREFIX):], password)
-                 if saved.startswith(HASH_PREFIX) else saved == password)
+        legacy = LEGACY_HASH.fullmatch(saved)
+        valid = check_password_hash(legacy[1], password) if legacy else saved == password
         if valid and saved:
             return dict(player_id=uid(row), name=row["Имя игрока"],
                         color=row.get("Цвет игрока", ""), **rights(row))
@@ -94,7 +94,7 @@ def register(name, password, vk):
             r.get(k) for k in ("Player_ID", "Имя игрока", "Логин", "Пароль", "ВК"))
             and not any(rights(r).values())), len(records) + 2)
         values = {"Player_ID": number, "Имя игрока": name, "Логин": name, "ВК": link,
-                  "Пароль": HASH_PREFIX + generate_password_hash(password),
+                  "Пароль": password,
                   "Мастер": False, "Одобрен": False, "Основной": False}
         if index > ws.row_count:
             ws.add_rows(100)

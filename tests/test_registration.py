@@ -61,7 +61,7 @@ class RegistrationTest(unittest.TestCase):
     def test_registration(self):
         response = self.client.post("/register", data=self.data, follow_redirects=True)
         self.assertIn("Заявка отправлена", response.text)
-        self.assertNotEqual(self.members.rows[3][5], self.data["password"])
+        self.assertEqual(self.members.rows[3][5], self.data["password"])
         self.assertEqual(self.members.rows[3][9], "https://vk.com/id4321")
         self.assertEqual(self.members.rows[3][0], 4)
         user = self.login("Читатель", "001234")
@@ -85,6 +85,20 @@ class RegistrationTest(unittest.TestCase):
         self.assertFalse(self.members.rows[3][-1])
         self.assertEqual(user.post("/api/player/move", json={"cell_id":"80"}).status_code, 403)
         self.assertTrue(self.login("Читатель","001234").get("/api/players").json["success"])
+
+    def test_plain_password_is_written_as_text(self):
+        password = "=00123+4"
+        self.client.post("/register", data={**self.data, "password": password})
+        self.assertEqual(self.members.rows[3][5], password)
+        self.login(self.data["login"], password)
+        self.assertNotIn(password, self.login("owner").get("/api/players").text)
+
+    def test_legacy_login(self):
+        from werkzeug.security import generate_password_hash
+        self.members.rows[1][5] = "kr-hash:" + generate_password_hash("before")
+        self.login("owner", "before")
+        self.assertIn("Неверный логин", self.client.post("/login", data={
+            "login": "owner", "password": "other"}).text)
 
     def test_role_recheck(self):
         self.client.post("/register", data=self.data)

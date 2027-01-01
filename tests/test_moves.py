@@ -90,11 +90,42 @@ class MoveTests(unittest.TestCase):
 
     def test_starts(self):
         state = game.player_state("3", game.read_game_tables())
-        self.assertEqual(state["starts"], "145 146 163 180 181 182 193 194 195 196 197 198 199 200 210 211 212 213 214 215 216".split())
-        for invalid in ("179", "183", "40", "209", "81"):
+        self.assertEqual(set(state["starts"]), set(map(str, range(1, 217))) - game.FINISHES)
+        for invalid in game.FINISHES:
             with self.assertRaises(ValueError):
                 game.select_player_start_cell("3", invalid)
         self.assertFalse(self.book.writes)
+
+    def test_all_plans_against_breadth_first_search(self):
+        cells = game.load_cells(game.read_game_tables()["Клетки"][1])
+        edges = {a["cell_id"]: [b["cell_id"] for b in cells if game.are_cells_neighbors(a, b)]
+                 for a in cells}
+        plans = game.route_plans(cells)
+        for start, plan in plans.items():
+            queue = [start]
+            distance = {start: 0}
+            for node in queue:
+                for nxt in edges[node]:
+                    if nxt not in distance:
+                        distance[nxt] = distance[node] + 1
+                        queue.append(nxt)
+            best = min((distance[f] + 1, int(f)) for f in game.FINISHES if distance[f] >= 6)
+            self.assertEqual((plan["length"], int(plan["finish"])), best)
+
+    def test_other_finish_is_passable(self):
+        state = game.select_player_start_cell("3", "41")
+        self.assertEqual(state["finish"], "64")
+        for target in ("40", "39"):
+            self.book.rows["Задания"][-1][5] = True
+            game.move_player_to_cell("3", target)
+        self.assertEqual(game.player_state("3", game.read_game_tables())["finish"], "64")
+
+    def test_choice_on_start(self):
+        preview = game.player_state("3", game.read_game_tables())
+        self.assertIn("81.1", preview["choices"]["81"])
+        state = game.select_player_start_cell("3", "81", "81.1")
+        self.assertEqual(state["finish"], preview["routes"]["81"]["finish"])
+        self.assertEqual(state["task"], "Первое")
 
     def test_seven_cells_including_start_and_finish(self):
         route = "182 183 184 185 186 187 169".split()
@@ -103,7 +134,10 @@ class MoveTests(unittest.TestCase):
             self.book.rows["Задания"][-1][5] = True
             result = game.move_player_to_cell("3", cell)
         self.assertEqual(result["visited_cells"], route)
-        self.assertIn(result["current_cell_id"], game.FINISHES)
+        self.assertEqual(result["current_cell_id"], result["finish"])
+        self.book.rows["Задания"][-1][5] = True
+        with self.assertRaisesRegex(ValueError, "финиша"):
+            game.move_player_to_cell("3", "170")
 
     def test_choice(self):
         self.book.rows["Пути"].append(["3", 1, "80", ""])

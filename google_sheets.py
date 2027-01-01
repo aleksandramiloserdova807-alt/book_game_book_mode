@@ -450,18 +450,21 @@ def player_state(player_id, tables):
     )
     current = path["current_cell_id"]
     choices = {}
-    starts = []
+    cells = load_cells(tables["Клетки"][1])
+    plans = route_plans(cells)
+    finish = route_finish(path, plans)
+    starts = plans if current is None else {}
     if current is None:
-        starts = sorted(start_cells(load_cells(tables["Клетки"][1])), key=int)
-    elif current not in FINISHES and tasks and tasks[-1]["submitted"]:
-        cells = load_cells(tables["Клетки"][1])
+        choices = {str(c["cell_id"]): c["variants"] for c in cells
+                   if c["variants"] and str(c["cell_id"]) in plans}
+    elif current != finish and tasks and tasks[-1]["submitted"]:
         origin = next((c for c in cells if str(c["cell_id"]) == current), None)
         if origin:
             choices = {str(c["cell_id"]): c["variants"] for c in cells
                        if c["variants"] and str(c["cell_id"]) not in path["visited_cells"]
                        and are_cells_neighbors(origin, c)}
-    return {**path, "tasks": tasks, "count": len(tasks), "starts": starts,
-            "finishes": sorted(FINISHES), "choices": choices}
+    return {**path, "tasks": tasks, "count": len(tasks), "starts": sorted(starts, key=int),
+            "routes": starts, "finish": finish, "choices": choices}
 
 
 def build_player_tasks(player_id, player_path, task_records, cell_records):
@@ -870,15 +873,39 @@ def are_cells_neighbors(current_cell, target_cell):
 _move_lock = Lock()
 
 
-def start_cells(cells):
-    # Одновременный поиск в ширину от всех финишей. Исключаем все соты ближе MIN_MOVES переходов.
-    remaining = {str(c["cell_id"]): c for c in cells}
-    frontier = [remaining.pop(cid) for cid in FINISHES]
-    for _ in range(MIN_MOVES - 1):
-        reached = [cid for cid, cell in remaining.items()
-                   if any(are_cells_neighbors(prev, cell) for prev in frontier)]
-        frontier = [remaining.pop(cid) for cid in reached]
-    return set(remaining)
+def route_plans(cells):
+    # На полной карте чётные строки сдвинуты вправо. В кубических координатах
+    # самая большая разность по трём осям равна длине кратчайшего пути в ходах.
+    coords = {}
+    for cell in cells:
+        z = int(cell["row"]) - 1
+        x = int(cell["column"]) - 1 - z // 2
+        coords[str(cell["cell_id"])] = (x, -x-z, z)
+
+    plans = {}
+    for cid, pos in coords.items():
+        if cid in FINISHES:
+            continue
+        candidates = []
+        for end in FINISHES:
+            moves = max(abs(a-b) for a, b in zip(pos, coords[end]))
+            if moves >= MIN_MOVES:
+                candidates.append((moves, int(end)))
+        if candidates:
+            # При равенстве расстояний всегда выбираем меньший номер.
+            moves, end = min(candidates)
+            plans[cid] = {"finish": str(end), "length": moves + 1}
+    return plans
+
+
+def route_finish(path, plans):
+    if not path["path"]:
+        return None
+    start = path["path"][0]["cell_id"]
+    # Сохраняем завершённый статус старых маршрутов со стартом на крестике.
+    if start in FINISHES:
+        return start
+    return plans[start]["finish"]
 
 
 def select_player_start_cell(player_id, cell_id, variant=""):
@@ -897,7 +924,7 @@ def validate_move(player_id, target_cell_id, player_path, task_records, cells):
             "Сначала выберите стартовую клетку."
         )
 
-    if current_cell_id in FINISHES:
+    if current_cell_id == route_finish(player_path, route_plans(cells)):
         raise ValueError("Вы уже достигли финиша.")
 
     # Проверяем, отправлено ли задание текущей клетки
@@ -1004,7 +1031,9 @@ def save_move(player_id, cell_id, *, start, variant=""):
         target = next((c for c in cells if str(c["cell_id"]).strip() == cell_id), None)
         if target is None:
             raise ValueError("Выбранная клетка не найдена.")
-        if start and cell_id not in start_cells(cells):
+        if start and cell_id in FINISHES:
+            raise ValueError("Эта сота зарезервирована для финиша.")
+        if start and cell_id not in route_plans(cells):
             raise ValueError(f"Маршрут должен включать минимум {MIN_ROUTE_CELLS} сот, считая старт и финиш.")
         options = target["variants"]
         if options and (not isinstance(variant, str) or variant not in options):

@@ -20,7 +20,7 @@ document.addEventListener("DOMContentLoaded", function () {
         "#F9A825", "#E65100", "#BF360C", "#455A64"
     ];
 
-    const { byId, art, compact, paintCell, hexagons, cellCenters,
+    const { byId, art, compact, paintCell, focusCell, hexagons, cellCenters,
         svgNS, trail, arrowHead, directionLayer, playerLayer } =
         createJourneyMap(selectCellAtPointer, () => currentCellId);
 
@@ -33,7 +33,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
     let pathLoaded = false;
     let starts = new Set();
-    let finishes = new Set();
+    let finish = null;
+    let routes = {};
     let choices = {};
 
     let pendingCellId = null;
@@ -100,7 +101,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function areCellsNeighborsClient(currentId, targetId) {
 
-        if (finishes.has(String(currentId))) return false;
+        if (String(currentId) === finish) return false;
         const currentHexagon = hexagons.get(String(currentId));
         const targetHexagon = hexagons.get(String(targetId));
 
@@ -207,6 +208,13 @@ document.addEventListener("DOMContentLoaded", function () {
             for (const [stroke, width] of [["#102940", 7], ["#ffe2a0", 3]]) {
                 shape("polyline", {points: coords, fill: "none", stroke, "stroke-width": width});
             }
+        }
+        const goal = cellCenters.get(finish);
+        if (goal && currentCellId !== finish) {
+            const {x, y} = goal;
+            shape("circle", {cx:x, cy:y, r:18, fill:"#901e25", stroke:"#fff3cf", "stroke-width":3});
+            shape("path", {d:"M-8 -8 L8 8 M-8 8 L8 -8", transform:"translate("+x+" "+y+")",
+                stroke:"white", "stroke-width":5, "stroke-linecap":"round"});
         }
         for (const task of playerTasks) {
             const id = String(task.cell_id);
@@ -327,7 +335,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function applyPlayerState(data) {
         starts = new Set(data.starts || []);
-        finishes = new Set(data.finishes || []);
+        finish = data.finish || null;
+        routes = data.routes || {};
         choices = data.choices || {};
         playerPath = data.path || [];
         currentCellId = data.current_cell_id == null ? null : String(data.current_cell_id);
@@ -452,9 +461,19 @@ document.addEventListener("DOMContentLoaded", function () {
         tasksPanel.replaceChildren(list);
         detailButton.hidden = !tasks.length;
         if (!tasks.length) {
-            list.textContent = "Выберите стартовую соту на карте.";
+            list.textContent = "Выберите подсвеченную соту. Перед подтверждением вы увидите свой финиш.";
             showDetail(false);
             return;
+        }
+        if (finish) {
+            const goal = document.createElement("button");
+            goal.className = "route-goal";
+            goal.textContent = (finish === currentCellId ? "Финиш достигнут · " : "Показать финиш · ") + finish;
+            goal.onclick = () => {
+                if (compact.matches) panel(profileButton, profileWindow, false);
+                focusCell(finish);
+            };
+            list.appendChild(goal);
         }
         const firstLoad = selectedId === null;
         for (const task of tasks) {
@@ -811,7 +830,7 @@ document.addEventListener("DOMContentLoaded", function () {
             moveDescription.textContent =
                 `Вы действительно хотите перейти на клетку № ${cellId}?`;
 
-            if (finishes.has(cellId)) {
+            if (cellId === finish) {
                 moveTitle.textContent = "Финиш · Сота " + cellId;
                 moveDescription.textContent = "После перехода на эту соту маршрут закончится. Перейти?";
             }
@@ -830,6 +849,13 @@ document.addEventListener("DOMContentLoaded", function () {
                     label.append(radio, description);
                     variants.appendChild(label);
                 }
+            }
+            const plan = routes[cellId];
+            if (currentCellId === null && plan) {
+                if (!choices[cellId]) moveTitle.textContent = "Старт · Сота " + cellId;
+                moveDescription.textContent = "Ваш финиш — сота " + plan.finish +
+                    ". Сот в кратчайшем маршруте — " + plan.length + ", включая старт и финиш." +
+                    (choices[cellId] ? " После перехода изменить задание нельзя." : "");
             }
             moveConfirmButton.style.display = "block";
             moveCancelButton.textContent = "Передумать";
@@ -890,11 +916,11 @@ document.addEventListener("DOMContentLoaded", function () {
         if (currentCellId === null) {
 
             openMoveDialog(targetCellId, starts.has(targetCellId) ? "" :
-                "До ближайшего финиша меньше 7 сот, считая старт и финиш. Выберите подсвеченную соту.");
+                "Здесь нельзя начать маршрут. Выберите подсвеченную соту.");
             return;
         }
 
-        if (finishes.has(currentCellId)) {
+        if (currentCellId === finish) {
             openMoveDialog(targetCellId, "Вы уже достигли финиша.");
             return;
         }

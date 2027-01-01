@@ -31,9 +31,10 @@
 }
 #game-map .hex-cell.start-cell {
     fill:var(--start-color) !important;
-    fill-opacity:.32;
+    fill-opacity:.16;
     stroke:var(--start-color);
-    stroke-width:2;
+    stroke-opacity:.48;
+    stroke-width:1.5;
 }
 #game-map .hex-cell:hover { stroke:#ffe8a7; fill:#ffe4a44d !important }
 #game-map .hex-cell.pressed { transform:scale(.91); fill:#ffda8b99 !important; transition-duration:.06s }
@@ -263,3 +264,9 @@ body.login-page {
 }
 .move-variants label:hover, .move-variants label:focus-within { border-color:var(--gold) }
 .move-variants input { accent-color:var(--gold) }
+
+.route-goal {
+    width:100%; padding:10px; cursor:pointer; font:inherit; font-weight:600;
+    color:var(--gold); background:#102940; border:1px solid var(--edge); border-radius:9px;
+}
+.route-goal:hover, .route-goal:focus-visible { border-color:var(--gold) }

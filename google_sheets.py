@@ -38,7 +38,8 @@ MAP_COLUMNS = 18
 MAP_ROWS = 12
 FINISHES = frozenset("40 64 87 117 169".split())
 CHOICES = frozenset("23 50 81 93 105 133 172".split())
-MIN_MOVES = 7
+MIN_ROUTE_CELLS = 7
+MIN_MOVES = MIN_ROUTE_CELLS - 1  # Стартовая сота уже входит в маршрут.
 
 CONNECTION_ATTEMPTS = 3
 CONNECTION_RETRY_DELAY = 2
@@ -870,7 +871,7 @@ _move_lock = Lock()
 
 
 def start_cells(cells):
-    # Одновременный поиск в ширину от всех финишей. Исключаем расстояния 0–6.
+    # Одновременный поиск в ширину от всех финишей. Исключаем все соты ближе MIN_MOVES переходов.
     remaining = {str(c["cell_id"]): c for c in cells}
     frontier = [remaining.pop(cid) for cid in FINISHES]
     for _ in range(MIN_MOVES - 1):
@@ -1004,7 +1005,7 @@ def save_move(player_id, cell_id, *, start, variant=""):
         if target is None:
             raise ValueError("Выбранная клетка не найдена.")
         if start and cell_id not in start_cells(cells):
-            raise ValueError("До ближайшего финиша должно быть не менее 7 переходов.")
+            raise ValueError(f"Маршрут должен включать минимум {MIN_ROUTE_CELLS} сот, считая старт и финиш.")
         options = target["variants"]
         if options and (not isinstance(variant, str) or variant not in options):
             raise ValueError("Выберите один из двух вариантов задания.")

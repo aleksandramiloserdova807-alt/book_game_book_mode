@@ -890,7 +890,7 @@ document.addEventListener("DOMContentLoaded", function () {
         if (currentCellId === null) {
 
             openMoveDialog(targetCellId, starts.has(targetCellId) ? "" :
-                "До ближайшего финиша меньше 7 переходов. Выберите подсвеченную соту.");
+                "До ближайшего финиша меньше 7 сот, считая старт и финиш. Выберите подсвеченную соту.");
             return;
         }
 

@@ -90,11 +90,20 @@ class MoveTests(unittest.TestCase):
 
     def test_starts(self):
         state = game.player_state("3", game.read_game_tables())
-        self.assertEqual(state["starts"], "181 199 211 212 213 214 215 216".split())
-        for invalid in ("180", "182", "40", "210", "81"):
+        self.assertEqual(state["starts"], "145 146 163 180 181 182 193 194 195 196 197 198 199 200 210 211 212 213 214 215 216".split())
+        for invalid in ("179", "183", "40", "209", "81"):
             with self.assertRaises(ValueError):
                 game.select_player_start_cell("3", invalid)
         self.assertFalse(self.book.writes)
+
+    def test_seven_cells_including_start_and_finish(self):
+        route = "182 183 184 185 186 187 169".split()
+        game.select_player_start_cell("3", route[0])
+        for cell in route[1:]:
+            self.book.rows["Задания"][-1][5] = True
+            result = game.move_player_to_cell("3", cell)
+        self.assertEqual(result["visited_cells"], route)
+        self.assertIn(result["current_cell_id"], game.FINISHES)
 
     def test_choice(self):
         self.book.rows["Пути"].append(["3", 1, "80", ""])

@@ -48,11 +48,46 @@ function createJourneyMap(selectCellAtPointer, homeCell) {
     // ============================================================
     const byId = id => document.getElementById(id);
     const art = mapFrame.dataset.art;
+    // cut/tiles_216: шесть последовательных сот в каждом файле, без уменьшения.
+    const stripWidth = 6;
+    let lastStrip;
+    function loadTile(id) {
+        if (!art || !cellCenters.has(String(id))) return Promise.resolve(null);
+        const index = Number(id) - 1;
+        const url = new URL("tiles/" + Math.floor(index / stripWidth) + ".webp",
+                            new URL(art, document.baseURI)).href;
+        if (lastStrip?.url !== url) {
+            const image = new Image();
+            image.src = url;
+            const ready = image.decode().then(() => image).catch(() => {
+                if (lastStrip?.url === url) lastStrip = null;
+                return null;
+            });
+            lastStrip = {url, ready};
+        }
+        return lastStrip.ready;
+    }
+
+    function paintTile(node, id, image) {
+        const offset = (Number(id) - 1) % stripWidth;
+        node.style.backgroundImage = 'url("' + image.src + '")';
+        node.style.backgroundSize = (stripWidth * 100) + "% 100%";
+        node.style.backgroundPosition = (100 * offset / (stripWidth - 1)) + "% 50%";
+        node.style.backgroundRepeat = "no-repeat";
+    }
+
     // CSS percentages place the preview within the image minus the visible tile.
     // Reuse the map's own SVG centers, including the offset of every second row.
     function paintCell(node, id) {
         const center = cellCenters.get(id);
         node.classList.toggle("cell-art", Boolean(center));
+        if (node.id === "cell-picture") {
+            node.dataset.tile = String(id);
+            node.style.backgroundImage = "";
+            loadTile(id).then(image => {
+                if (image && node.dataset.tile === String(id)) paintTile(node, id, image);
+            });
+        }
         if (!center) return;
         const x = (center.x - hexWidth / 2) / (mapWidth - hexWidth);
         const y = (center.y - hexHeight / 2) / (mapHeight - hexHeight);
@@ -390,7 +425,7 @@ function createJourneyMap(selectCellAtPointer, homeCell) {
     });
 
 
-    return { byId, art, compact, paintCell, focusCell, hexagons, cellCenters,
+    return { byId, art, compact, paintCell, loadTile, paintTile, focusCell, hexagons, cellCenters,
         svgNS, trail, arrowHead, directionLayer, playerLayer };
 }
 

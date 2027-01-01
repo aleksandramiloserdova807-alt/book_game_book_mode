@@ -20,7 +20,7 @@ document.addEventListener("DOMContentLoaded", function () {
         "#F9A825", "#E65100", "#BF360C", "#455A64"
     ];
 
-    const { byId, art, compact, paintCell, focusCell, hexagons, cellCenters,
+    const { byId, art, compact, paintCell, loadTile, paintTile, focusCell, hexagons, cellCenters,
         svgNS, trail, arrowHead, directionLayer, playerLayer } =
         createJourneyMap(selectCellAtPointer, () => currentCellId);
 
@@ -816,6 +816,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         } else {
 
+            loadTile(cellId);
             moveTitle.textContent = "Перейти на клетку?";
 
             moveDescription.textContent =
@@ -946,7 +947,7 @@ document.addEventListener("DOMContentLoaded", function () {
     // ============================================================
 
     // Обе стороны принадлежат одной соте. Перемещение и поворот независимы.
-    async function revealTask(id, task) {
+    async function revealTask(id, task, image) {
         const cell = hexagons.get(id);
         const dialog = document.createElement("dialog");
         dialog.className = "task-reveal";
@@ -970,8 +971,13 @@ document.addEventListener("DOMContentLoaded", function () {
         const flight = dialog.querySelector(".tile-flight");
         const turn = dialog.querySelector(".tile-turn");
         const front = dialog.querySelector(".tile-front div");
-        paintCell(front, id);
-        if (art) front.style.backgroundImage = 'url("' + art + '")';
+        if (image) {
+            paintTile(front, id, image);
+        } else {
+            // При сбое загрузки нарезки остаётся фрагмент карты.
+            paintCell(front, id);
+            if (art) front.style.backgroundImage = 'url("' + art + '")';
+        }
         dialog.querySelector("small").textContent = "Сота " + id;
         dialog.querySelector("h2").textContent = taskHeading(task);
         dialog.querySelector("p").textContent = task.task_text || "Текст задания отсутствует.";
@@ -1025,13 +1031,18 @@ document.addEventListener("DOMContentLoaded", function () {
         moveConfirmButton.disabled = moveCancelButton.disabled = true;
         moveConfirmButton.textContent = "Сохранение...";
         moveError.textContent = "";
-        let state;
+        let state, image;
         try {
             const endpoint = currentCellId === null ? "/api/player/select-cell" : "/api/player/move";
             state = await apiRequest(endpoint, {
                 method: "POST",
                 body: JSON.stringify({cell_id:id, variant})
             });
+            moveConfirmButton.textContent = "Открываем...";
+            image = await Promise.race([
+                loadTile(id),
+                new Promise(resolve => setTimeout(() => resolve(null), 3000))
+            ]);
         } catch (error) {
             moveError.textContent = error.message;
             return;
@@ -1044,7 +1055,7 @@ document.addEventListener("DOMContentLoaded", function () {
         // Ход уже сохранён. Ошибка анимации не должна приводить к повторной записи.
         const task = state.tasks.find(item => String(item.cell_id) === id);
         try {
-            if (task) await revealTask(id, task);
+            if (task) await revealTask(id, task, image);
         } catch (error) {
             console.error("Не удалось показать карточку задания", error);
         }

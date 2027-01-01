@@ -296,8 +296,8 @@ body.login-page {
 .task-reveal::backdrop { background:#031120a8; transition:background .48s }
 .task-reveal.returning::backdrop { background:transparent }
 .tile-flight {
-    width:min(94vw,76vh,540px); width:min(94vw,76dvh,540px);
-    height:min(108.543vw,87.757vh,623.54px); height:min(108.543vw,87.757dvh,623.54px);
+    width:min(94vw,76vh,460px); width:min(94vw,76dvh,460px);
+    height:min(108.543vw,87.757vh,532px); height:min(108.543vw,87.757dvh,532px);
     position:relative; perspective:1350px;
     --hex:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
     filter:drop-shadow(0 16px 24px #020913a8);

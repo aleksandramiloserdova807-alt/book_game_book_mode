@@ -15,10 +15,8 @@
 
     <main id="game-map">
 
-        <!-- Same coordinate system as 216.svg. Cell atlas in row-major order. -->
-        <div id="map-frame" data-art="{{ url_for('static', filename='art/map.webp') }}"
-             data-tiles="{{ url_for('static', filename='art/cells.webp') }}"></div>
-        <h1 class="book-title">✦ Книжные странствия ✦</h1>
+        <!-- Same coordinate system as 216.svg. -->
+        <div id="map-frame" data-art="{{ url_for('static', filename='art/map.webp') }}?v=atlas216"></div>
         <button id="detail-toggle" aria-controls="detail" aria-expanded="false">Задание</button>
         <aside id="detail">
             <details id="illustration" open>
@@ -126,6 +124,7 @@
 
     </main>
 
+    <script src="{{ url_for('static', filename='js/journey.js') }}"></script>
     <script src="{{ url_for('static', filename='js/player.js') }}"></script>
 
 </body>

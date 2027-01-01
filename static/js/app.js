@@ -1,689 +1,15 @@
-
 document.addEventListener("DOMContentLoaded", function () {
-
-    const map = document.getElementById("game-map");
-    const mapFrame = document.getElementById("map-frame");
-
-    // --------------------------------
-    // ПАРАМЕТРЫ КАРТЫ
-    // --------------------------------
-
-    const columns = 18;
-    const rows = 12;
-
-    const radius = 33.33;
-    const hexWidth = Math.sqrt(3) * radius;
-    const hexHeight = radius * 2;
-
-    const svgNS = "http://www.w3.org/2000/svg";
-
-    // --------------------------------
-    // ГЕОМЕТРИЯ ШЕСТИУГОЛЬНИКОВ
-    // --------------------------------
-
-    const hexOffsets = [];
-
-    for (let i = 0; i < 6; i++) {
-
-        const angle = (-90 + i * 60) * Math.PI / 180;
-
-        hexOffsets.push({
-            x: radius * Math.cos(angle),
-            y: radius * Math.sin(angle)
-        });
-    }
-
-    // --------------------------------
-    // РАЗМЕРЫ КАРТЫ
-    // --------------------------------
-
-    const contentWidth =
-        columns * hexWidth + hexWidth / 2;
-
-    const contentHeight =
-        (rows - 1) * radius * 1.5 + hexHeight;
-
-    const paddingX = Math.sqrt(3) * 20 * 6;
-    const paddingY = 40 * 6;
-
-    const mapWidth = contentWidth + paddingX * 2;
-    const mapHeight = contentHeight + paddingY * 2;
-
-    // --------------------------------
-    // ПРЕЖНИЕ РАЗМЕРЫ РАМКИ
-    // --------------------------------
-
-    const referenceColumns = 27;
-    const referenceRows = 18;
-
-    const referenceContentWidth =
-        referenceColumns * hexWidth + hexWidth / 2;
-
-    const referenceContentHeight =
-        (referenceRows - 1) * radius * 1.5 + hexHeight;
-
-    const referenceMapWidth =
-        referenceContentWidth + paddingX * 2;
-
-    const referenceMapHeight =
-        referenceContentHeight + paddingY * 2;
-
-    // --------------------------------
-    // РАЗМЕР НЕПОДВИЖНОЙ РАМКИ
-    // --------------------------------
-
-    function updateFrameSize() {
-
-        const availableWidth = Math.max(100, window.innerWidth - 32);
-        const availableHeight = Math.max(100, window.innerHeight - 32);
-
-        const scale = Math.min(
-            availableWidth / referenceMapWidth,
-            availableHeight / referenceMapHeight
-        );
-
-        mapFrame.style.width = `${referenceMapWidth * scale}px`;
-        mapFrame.style.height = `${referenceMapHeight * scale}px`;
-    }
-
-    updateFrameSize();
-
-    window.addEventListener("resize", updateFrameSize);
-
-    // --------------------------------
-    // СОЗДАНИЕ SVG
-    // --------------------------------
-
-    const svg = document.createElementNS(svgNS, "svg");
-
-    svg.setAttribute(
-        "viewBox",
-        `0 0 ${mapWidth} ${mapHeight}`
-    );
-
-    svg.setAttribute(
-        "preserveAspectRatio",
-        "xMidYMid meet"
-    );
-
-    svg.setAttribute("class", "hex-map");
-
-    const fragment = document.createDocumentFragment();
-
-    // --------------------------------
-    // ПОСТРОЕНИЕ ВСЕХ 600 КЛЕТОК
-    // --------------------------------
-
-    for (let row = 0; row < rows; row++) {
-
-        for (let col = 0; col < columns; col++) {
-
-            const centerX =
-                paddingX +
-                hexWidth / 2 +
-                col * hexWidth +
-                (row % 2) * hexWidth / 2;
-
-            const centerY =
-                paddingY +
-                radius +
-                row * radius * 1.5;
-
-            const points = hexOffsets.map(function (offset) {
-
-                return `${centerX + offset.x},${centerY + offset.y}`;
-
-            });
-
-            const hexagon = document.createElementNS(
-                svgNS,
-                "polygon"
-            );
-
-            hexagon.setAttribute("points", points.join(" "));
-            hexagon.setAttribute("class", "hex-cell");
-
-            hexagon.setAttribute("data-column", col + 1);
-            hexagon.setAttribute("data-row", row + 1);
-
-            hexagon.setAttribute(
-                "data-cell-id",
-                (row * columns) + col + 1
-            );
-
-            fragment.appendChild(hexagon);
-        }
-    }
-
-    svg.appendChild(fragment);
-    mapFrame.appendChild(svg);
-
-    // --------------------------------
-    // МАСШТАБ И ПОЛОЖЕНИЕ КАРТЫ
-    // --------------------------------
-
-    const view = {
-        x: 0,
-        y: 0,
-        width: mapWidth,
-        height: mapHeight
-    };
-
-    const maxWidth = mapWidth;
-    const minWidth = mapWidth / 12;
-
-    // --------------------------------
-    // ОГРАНИЧЕНИЕ ПЕРЕМЕЩЕНИЯ
-    // --------------------------------
-
-    function limitView() {
-
-        view.x = Math.max(
-            0,
-            Math.min(view.x, mapWidth - view.width)
-        );
-
-        view.y = Math.max(
-            0,
-            Math.min(view.y, mapHeight - view.height)
-        );
-    }
-
-    function updateViewBox() {
-
-        limitView();
-
-        svg.setAttribute(
-            "viewBox",
-            `${view.x} ${view.y} ${view.width} ${view.height}`
-        );
-
-        updatePopupPosition();
-    }
-
-    // --------------------------------
-    // ПЕРЕХОД К КЛЕТКЕ ПО CELL_ID
-    // --------------------------------
-
-    function goToCell(cellId) {
-
-        const cell = svg.querySelector(
-            `.hex-cell[data-cell-id="${cellId}"]`
-        );
-
-        if (!cell) {
-            console.error("Клетка не найдена:", cellId);
-            return;
-        }
-
-        const column = Number(cell.dataset.column);
-        const row = Number(cell.dataset.row);
-
-        const centerX =
-            paddingX +
-            hexWidth / 2 +
-            (column - 1) * hexWidth +
-            ((row - 1) % 2) * hexWidth / 2;
-
-        const centerY =
-            paddingY +
-            radius +
-            (row - 1) * radius * 1.5;
-
-        // Сохраняем текущий масштаб.
-
-        view.x = centerX - view.width / 2;
-        view.y = centerY - view.height / 2;
-
-        updateViewBox();
-
-        // Выделяем выбранную клетку.
-
-        if (selectedCell) {
-            selectedCell.classList.remove("selected");
-        }
-
-        selectedCell = cell;
-        cell.classList.add("selected");
-
-        loadCellData(cell);
-    }
-
-    // --------------------------------
-    // ПЕРЕВОД КООРДИНАТ МЫШИ В SVG
-    // --------------------------------
-
-    function getViewScale() {
-
-        const rect = svg.getBoundingClientRect();
-
-        return Math.min(
-            rect.width / view.width,
-            rect.height / view.height
-        );
-    }
-
-    function mouseToSvg(event) {
-
-        const rect = svg.getBoundingClientRect();
-
-        const scale = getViewScale();
-
-        const renderedWidth = view.width * scale;
-        const renderedHeight = view.height * scale;
-
-        const offsetX = (rect.width - renderedWidth) / 2;
-        const offsetY = (rect.height - renderedHeight) / 2;
-
-        return {
-            x: view.x + (event.clientX - rect.left - offsetX) / scale,
-            y: view.y + (event.clientY - rect.top - offsetY) / scale
-        };
-    }
-
-    // --------------------------------
-    // ОКОШКО ИНФОРМАЦИИ
-    // --------------------------------
-
-    const popup = document.createElement("div");
-
-    popup.className = "cell-info-popup";
-
-    const popupTitle = document.createElement("div");
-    popupTitle.className = "cell-info-title";
-
-    const popupCoordinates = document.createElement("div");
-    popupCoordinates.className = "cell-info-coordinates";
-
-    const popupTask = document.createElement("div");
-    popupTask.className = "cell-info-task";
-
-    popup.appendChild(popupTitle);
-    popup.appendChild(popupCoordinates);
-    popup.appendChild(popupTask);
-
-    mapFrame.appendChild(popup);
-
-    let selectedCell = null;
-    let selectionRequest = 0;
-
-    // --------------------------------
-    // АВТОМАТИЧЕСКОЕ ЗАКРЫТИЕ ОКОШКА
-    // --------------------------------
-
-    let popupIdleTimer = null;
-
-    const POPUP_IDLE_TIMEOUT = 15 * 60 * 1000;
-
-    function resetPopupIdleTimer() {
-
-        clearTimeout(popupIdleTimer);
-
-        if (!selectedCell) return;
-
-        popupIdleTimer = setTimeout(function () {
-
-            hideCellInfo();
-
-        }, POPUP_IDLE_TIMEOUT);
-    }
-
-    function hideCellInfo() {
-
-        clearTimeout(popupIdleTimer);
-
-        popup.classList.remove("visible");
-
-        if (selectedCell) {
-            selectedCell.classList.remove("selected");
-        }
-
-        selectedCell = null;
-
-        // Игнорируем результат незавершённой загрузки клетки.
-
-        selectionRequest++;
-    }
-
-    function updatePopupPosition() {
-
-        if (!selectedCell) return;
-
-        const cellRect = selectedCell.getBoundingClientRect();
-        const mapRect = mapFrame.getBoundingClientRect();
-
-        popup.classList.add("visible");
-
-        const popupWidth = popup.offsetWidth;
-        const popupHeight = popup.offsetHeight;
-
-        let left =
-            cellRect.left +
-            cellRect.width / 2 -
-            popupWidth / 2 -
-            mapRect.left;
-
-        let top =
-            cellRect.top -
-            popupHeight -
-            8 -
-            mapRect.top;
-
-        popup.classList.remove("below");
-
-        if (top < 8) {
-
-            top = cellRect.bottom + 8 - mapRect.top;
-
-            popup.classList.add("below");
-        }
-
-        left = Math.max(
-            8,
-            Math.min(left, map.clientWidth - popupWidth - 8)
-        );
-
-        top = Math.max(
-            8,
-            Math.min(top, map.clientHeight - popupHeight - 8)
-        );
-
-        popup.style.left = `${left}px`;
-        popup.style.top = `${top}px`;
-    }
-
-    function showCellInfo(cell, data = null) {
-
-        const column = cell.dataset.column;
-        const row = cell.dataset.row;
-
-        if (data) {
-
-            popupTitle.textContent =
-                `Клетка № ${data.cell_id}`;
-
-            popupTask.textContent = data.task || "Задание отсутствует.";
-
-        } else {
-
-            popupTitle.textContent =
-                `Клетка (${column}, ${row})`;
-
-            popupTask.textContent = "Загрузка данных...";
-        }
-
-        popupCoordinates.textContent =
-            `Столбец: ${column} · Строка: ${row}`;
-
-        updatePopupPosition();
-        resetPopupIdleTimer();
-    }
-
-    // --------------------------------
-    // ЗАГРУЗКА ДАННЫХ ВЫБРАННОЙ КЛЕТКИ
-    // --------------------------------
-
-    async function loadCellData(cell) {
-
-        const column = Number(cell.dataset.column);
-        const row = Number(cell.dataset.row);
-
-        if (cell.__cellData) {
-
-            showCellInfo(cell, cell.__cellData);
-
-            return;
-        }
-
-        const currentRequest = ++selectionRequest;
-
-        showCellInfo(cell);
-
-        try {
-
-            const response = await fetch(
-                `/api/cells/${column}/${row}`
-            );
-
-            const data = await response.json();
-
-            if (!response.ok || !data.success) {
-
-                throw new Error(
-                    data.error || `Ошибка сервера: ${response.status}`
-                );
-            }
-
-            cell.__cellData = data.cell;
-
-            if (
-                selectedCell !== cell ||
-                currentRequest !== selectionRequest
-            ) {
-                return;
-            }
-
-            showCellInfo(cell, data.cell);
-
-            console.log("Загружены данные клетки:", data.cell);
-
-        } catch (error) {
-
-            console.error("Ошибка загрузки клетки:", error);
-
-            if (
-                selectedCell !== cell ||
-                currentRequest !== selectionRequest
-            ) {
-                return;
-            }
-
-            popupTask.textContent =
-                "Не удалось загрузить данные. Нажмите на клетку ещё раз.";
-        }
-    }
-
-    // --------------------------------
-    // МАСШТАБИРОВАНИЕ КОЛЕСОМ МЫШИ
-    // --------------------------------
-
-    svg.addEventListener("wheel", function (event) {
-
-        event.preventDefault();
-
-        const anchor = mouseToSvg(event);
-
-        const zoomFactor = event.deltaY < 0 ? 0.9 : 1.1;
-
-        const newWidth = Math.min(
-            maxWidth,
-            Math.max(minWidth, view.width * zoomFactor)
-        );
-
-        const scale = newWidth / view.width;
-        const newHeight = view.height * scale;
-
-        const relativeX = (anchor.x - view.x) / view.width;
-        const relativeY = (anchor.y - view.y) / view.height;
-
-        view.x = anchor.x - relativeX * newWidth;
-        view.y = anchor.y - relativeY * newHeight;
-
-        view.width = newWidth;
-        view.height = newHeight;
-
-        updateViewBox();
-
-    }, { passive: false });
-
-    // --------------------------------
-    // ПЕРЕМЕЩЕНИЕ КАРТЫ
-    // --------------------------------
-
-    let dragging = false;
-    let hasDragged = false;
-    let suppressNextClick = false;
-
-    let startX = 0;
-    let startY = 0;
-
-    let startViewX = 0;
-    let startViewY = 0;
-
-    let dragScale = 1;
-
-    svg.addEventListener("pointerdown", function (event) {
-
-        if (event.button !== 0) return;
-
-        dragging = true;
-        hasDragged = false;
-        suppressNextClick = false;
-
-        startX = event.clientX;
-        startY = event.clientY;
-
-        startViewX = view.x;
-        startViewY = view.y;
-
-        dragScale = getViewScale();
-
-        svg.setPointerCapture(event.pointerId);
-
-        svg.classList.add("dragging");
-    });
-
-    svg.addEventListener("pointermove", function (event) {
-
-        if (!dragging) return;
-
-        const distance = Math.hypot(
-            event.clientX - startX,
-            event.clientY - startY
-        );
-
-        if (distance > 5) {
-            hasDragged = true;
-        }
-
-        if (!hasDragged) return;
-
-        const deltaX =
-            (event.clientX - startX) / dragScale;
-
-        const deltaY =
-            (event.clientY - startY) / dragScale;
-
-        view.x = startViewX - deltaX;
-        view.y = startViewY - deltaY;
-
-        updateViewBox();
-    });
-
-    function stopDragging() {
-
-        if (hasDragged) {
-            suppressNextClick = true;
-        }
-
-        dragging = false;
-
-        svg.classList.remove("dragging");
-    }
-
-    svg.addEventListener("pointerup", stopDragging);
-    svg.addEventListener("pointercancel", stopDragging);
-    svg.addEventListener("lostpointercapture", stopDragging);
-
-    // --------------------------------
-    // ВЫБОР КЛЕТКИ
-    // --------------------------------
-
-    svg.addEventListener("click", function (event) {
-
-        if (suppressNextClick) {
-
-            suppressNextClick = false;
-
-            return;
-        }
-
-        const element = document.elementFromPoint(
-            event.clientX,
-            event.clientY
-        );
-
-        if (!element) return;
-
-        const cell = element.closest(".hex-cell");
-
-        if (!cell) {
-
-            hideCellInfo();
-
-            return;
-        }
-
-        if (!cell) return;
-
-        if (selectedCell) {
-            selectedCell.classList.remove("selected");
-        }
-
-        cell.classList.add("selected");
-
-        selectedCell = cell;
-
-        console.log("Выбрана клетка:", {
-            column: Number(cell.dataset.column),
-            row: Number(cell.dataset.row)
-        });
-
-        loadCellData(cell);
-    });
-
-    // --------------------------------
-    // СБРОС ТАЙМЕРА ПРИ АКТИВНОСТИ
-    // --------------------------------
-
-    document.addEventListener("pointerdown", function () {
-
-        resetPopupIdleTimer();
-
-    });
-
-    document.addEventListener("keydown", function () {
-
-        resetPopupIdleTimer();
-
-    });
-
-    document.addEventListener("wheel", function () {
-
-        resetPopupIdleTimer();
-
-    }, { passive: true });
-
-    document.addEventListener("touchstart", function () {
-
-        resetPopupIdleTimer();
-
-    }, { passive: true });
-
-    // --------------------------------
-    // ИЗМЕНЕНИЕ РАЗМЕРА ОКНА
-    // --------------------------------
-
-    window.addEventListener("resize", function () {
-
-        updatePopupPosition();
-
-    });
-
-
-    // --------------------------------
-    // ПРОФИЛЬ МАСТЕРА
-    // --------------------------------
+    let selectedId = null;
+    const { byId, hexagons, compact, focusCell, paintCell } = createJourneyMap(event => {
+        const cell = document.elementFromPoint(event.clientX, event.clientY)?.closest(".hex-cell");
+        if (cell) showCell(cell.dataset.cellId);
+        else toggleDetail(false);
+    }, () => selectedId);
+    setFrameColor(byId("game-map").dataset.color);
+    const detail = byId("detail");
+    const detailButton = byId("detail-toggle");
+    const card = byId("task-card");
+    const cache = new Map();
 
     const profileButton = document.getElementById(
         "master-profile-button"
@@ -722,6 +48,88 @@ document.addEventListener("DOMContentLoaded", function () {
 
     let playersLoaded = false;
     let playersLoading = false;
+
+    function toggleProfile(open) {
+        profileWindow.classList.toggle("visible", open);
+        profileButton.setAttribute("aria-expanded", String(open));
+        if (open && compact.matches) toggleDetail(false);
+        if (open && !playersLoaded) loadPlayers();
+    }
+
+    function toggleDetail(open) {
+        detail.classList.toggle("visible", open);
+        detailButton.setAttribute("aria-expanded", String(open));
+        if (open && compact.matches) toggleProfile(false);
+    }
+
+    async function showCell(id, center = false) {
+        id = String(id);
+        const cell = hexagons.get(id);
+        if (!cell) return;
+        hexagons.get(selectedId)?.classList.remove("selected");
+        selectedId = id;
+        cell.classList.add("selected");
+        if (center) focusCell(id);
+        detailButton.hidden = byId("home-cell").hidden = false;
+        detailButton.textContent = "Сота " + id;
+        paintCell(byId("cell-picture"), id);
+        byId("cell-picture").setAttribute("aria-label", detailButton.textContent);
+        const {column, row} = cell.dataset;
+        const title = document.createElement("h2");
+        title.className = "player-task-title";
+        title.textContent = "Сота " + id;
+        const position = document.createElement("small");
+        position.textContent = "Столбец " + column + " · Строка " + row;
+        const text = document.createElement("div");
+        text.className = "player-task-text";
+        text.textContent = "Загружаем задание…";
+        card.replaceChildren(title, position, text);
+        detail.scrollTop = 0;
+        toggleDetail(true);
+        try {
+            if (!cache.has(id)) {
+                const response = await fetch('/api/cells/' + column + '/' + row);
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.error || "Ошибка загрузки");
+                cache.set(id, result.cell);
+            }
+            const data = cache.get(id);
+            title.textContent = data.task_title || "Сота " + id;
+            text.textContent = data.task || "Задание отсутствует.";
+        } catch (error) {
+            text.textContent = error.message + " Выберите соту ещё раз.";
+        }
+    }
+
+    function cellLink(task) {
+        const id = String(task.cell_id);
+        const link = document.createElement("button");
+        link.className = "task-row";
+        link.disabled = !hexagons.has(id);
+        const thumb = document.createElement("span");
+        thumb.className = "thumb";
+        thumb.textContent = id;
+        paintCell(thumb, id);
+        const label = document.createElement("strong");
+        label.textContent = task.task_title || "Сота " + id;
+        const info = document.createElement("small");
+        info.textContent = link.disabled ? "Вне текущей карты" : "Показать на карте";
+        link.append(thumb, label, info);
+        link.onclick = () => showCell(id, true);
+        return link;
+    }
+
+    // Review cards retain their own accept, reject and return handlers.
+    document.addEventListener("master-card", event => {
+        const {card, task} = event.detail;
+        card.prepend(cellLink(task));
+    });
+    document.addEventListener("review-changed", () => { playersLoaded = false; });
+    detailButton.onclick = () => toggleDetail(!detail.classList.contains("visible"));
+    profileButton.onclick = () => toggleProfile(!profileWindow.classList.contains("visible"));
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape") toggleDetail(false);
+    });
 
 
     // --------------------------------
@@ -915,33 +323,15 @@ document.addEventListener("DOMContentLoaded", function () {
             return;
         }
 
-        tasks.forEach(function (task) {
 
-            const item = document.createElement("div");
-            item.className = "task-list-item";
-
-            item.style.cursor = "pointer";
-
-            item.addEventListener("click", function () {
-                goToCell(task.cell_id);
-            });
-
-            const taskText = document.createElement("span");
-            taskText.className = "task-list-text";
-            taskText.textContent = task.task;
-
-            item.appendChild(taskText);
-
+        tasks.forEach(task => {
+            const item = cellLink(task);
+            cache.set(String(task.cell_id), task);
+            item.querySelector("small").textContent = task.task;
             list.appendChild(item);
         });
-
         tasksPanel.appendChild(list);
     }
-
-
-    // --------------------------------
-    // ЗАГРУЗКА СПИСКА ЗАДАНИЙ
-    // --------------------------------
 
     async function loadTasks() {
 
@@ -957,7 +347,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         tasksPanel.appendChild(loadingMessage);
 
-        console.log("Плашка загрузки добавлена");
+
 
         try {
             const response = await fetch("/api/tasks");
@@ -996,38 +386,6 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     // --------------------------------
-    // ОТКРЫТИЕ И ЗАКРЫТИЕ ПРОФИЛЯ
-    // --------------------------------
-
-    profileButton.addEventListener("click", function (event) {
-
-        event.stopPropagation();
-
-        profileWindow.classList.toggle("visible");
-
-        if (
-            profileWindow.classList.contains("visible") &&
-            !playersLoaded
-        ) {
-            loadPlayers();
-        }
-    });
-
-    document.addEventListener("click", function (event) {
-
-        if (
-            !profileWindow.contains(event.target) &&
-            !profileButton.contains(event.target)
-        ) {
-            profileWindow.classList.remove("visible");
-        }
-    });
-
-
-    // --------------------------------
-    // ПЕРЕКЛЮЧЕНИЕ ОСНОВНЫХ ВКЛАДОК
-    // --------------------------------
-
     mainTabs.forEach(function (tab) {
 
         tab.addEventListener("click", function () {
@@ -1070,9 +428,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 }
             }
 
-            if (selectedTab === "list" && !tasksLoaded) {
-                loadTasks();
-            }
+
 
         });
 
@@ -1115,52 +471,6 @@ document.addEventListener("DOMContentLoaded", function () {
 
     });
 
-    subTabs.forEach(function (tab) {
-
-        tab.addEventListener("click", function () {
-
-            const selectedTab = tab.dataset.subtab;
-
-            subTabs.forEach(item => {
-                item.classList.remove("active");
-            });
-
-            subPanels.forEach(panel => {
-                panel.classList.remove("active");
-            });
-
-            tab.classList.add("active");
-
-            const selectedPanel = document.querySelector(
-                `.master-profile-subpanel[data-subpanel="${selectedTab}"]`
-            );
-
-            if (selectedPanel) {
-                selectedPanel.classList.add("active");
-            }
-
-            if (selectedTab === "list" && !tasksLoaded) {
-                loadTasks();
-            }
-
-        });
-
-    });
-
-    // --------------------------------
-    // ВЫХОД ИЗ ПРОФИЛЯ МАСТЕРА
-    // --------------------------------
-
-    const logoutButton = document.getElementById(
-        "master-logout-button"
-    );
-
-    if (logoutButton) {
-
-        logoutButton.addEventListener("click", function () {
-            window.location.href = "/logout";
-        });
-
-    }
-
+    toggleProfile(!compact.matches);
+    byId("master-logout-button").onclick = () => { window.location.href = "/logout"; };
 });

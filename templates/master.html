@@ -5,21 +5,40 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>Игра КР</title>
+    <title>Мастер — Игра КР</title>
 
     <link rel="stylesheet"
           href="{{ url_for('static', filename='css/style.css') }}">
 
     <link rel="stylesheet"
           href="{{ url_for('static', filename='css/master_tasks.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/journey.css') }}">
 </head>
 <body>
 
-    <main id="game-map">
-        <div id="map-frame"></div>
+    <main id="game-map" class="master-view" data-color="{{ session.get('master_color', '') }}">
+        <!-- Same coordinate system as 216.svg. -->
+        <div id="map-frame" data-art="{{ url_for('static', filename='art/map.webp') }}?v=atlas216"></div>
+        <button id="detail-toggle" hidden aria-controls="detail" aria-expanded="false">Задание</button>
+        <aside id="detail">
+            <details id="illustration" open>
+                <summary>Иллюстрация</summary>
+                <div id="cell-picture" role="img"></div>
+            </details>
+            <div id="task-card"></div>
+        </aside>
+        <nav class="map-tools" aria-label="Управление картой">
+            <button id="home-cell" hidden>К соте</button>
+            <button id="zoom-out" aria-label="Уменьшить">-</button>
+            <button id="zoom-reset" aria-label="Сбросить масштаб">100%</button>
+            <button id="zoom-in" aria-label="Увеличить">+</button>
+            <button id="grid" aria-pressed="false">Сетка</button>
+        </nav>
+
+
 
         <!-- Кнопка профиля мастера -->
-        <button id="master-profile-button" type="button">
+        <button id="master-profile-button" aria-controls="master-profile-window" aria-expanded="false" type="button">
             <span class="master-profile-name">
                 {{ session.get('player_name', 'Мастер') }}
             </span>
@@ -111,6 +130,7 @@
         </div>
     </main>
 
+    <script src="{{ url_for('static', filename='js/journey.js') }}"></script>
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
     <script src="{{ url_for('static', filename='js/master_tasks.js') }}"></script>
     <script src="{{ url_for('static', filename='js/master_rejected.js') }}"></script>

@@ -44,54 +44,56 @@ class MoveTests(unittest.TestCase):
         self.addCleanup(connection.stop)
 
     def test_move(self):
-        game.select_player_start_cell("3", "181")
+        game.select_player_start_cell("3", "182")
         self.assertEqual(len(self.book.rows["Задания"]), 2)
         self.book.rows["Задания"][1][5] = "TRUE"
-        result = game.move_player_to_cell("3", "182")
+        result = game.move_player_to_cell("3", "183")
         self.assertEqual(self.book.reads, 2)
         self.assertEqual([len(w["data"]) for w in self.book.writes], [2, 2])
-        self.assertEqual(result["visited_cells"], ["181", "182"])
-        self.assertEqual(result["tasks"][-1]["task_text"], "Задание 182")
-        self.assertEqual(result["current_cell_id"], "182")
+        self.assertEqual(result["visited_cells"], ["182", "183"])
+        self.assertEqual(result["tasks"][-1]["task_text"], "Задание 183")
+        self.assertEqual(result["current_cell_id"], "183")
         with self.assertRaises(ValueError):
-            game.move_player_to_cell("3", "182")
+            game.move_player_to_cell("3", "183")
         self.assertEqual(len(self.book.writes), 2)
 
     def test_validation_before_write(self):
-        game.select_player_start_cell("3", "181")
+        game.select_player_start_cell("3", "182")
         with self.assertRaises(ValueError):
-            game.move_player_to_cell("3", "182")
+            game.move_player_to_cell("3", "183")
         self.book.rows["Задания"][1][5] = "TRUE"
         with self.assertRaises(ValueError):
             game.move_player_to_cell("3", "216")
-        self.book.rows["Клетки"][182][3] = ""
+        self.book.rows["Клетки"][183][3] = ""
         with self.assertRaises(ValueError):
-            game.move_player_to_cell("3", "182")
+            game.move_player_to_cell("3", "183")
         self.assertEqual(len(self.book.writes), 1)
 
     def test_failure_does_not_retry_write(self):
         with patch.object(self.book, "values_batch_update", side_effect=TimeoutError) as write:
             with self.assertRaises(TimeoutError):
-                game.select_player_start_cell("3", "181")
+                game.select_player_start_cell("3", "182")
             write.assert_called_once()
             self.assertEqual(len(write.call_args.args[0]["data"]), 2)
 
     def test_read_failure(self):
         with patch.object(self.book, "values_batch_get", side_effect=TimeoutError):
             with self.assertRaises(TimeoutError):
-                game.select_player_start_cell("3", "181")
+                game.select_player_start_cell("3", "182")
         self.assertEqual(self.book.writes, [])
 
     def test_concurrent_start(self):
         with ThreadPoolExecutor(max_workers=2) as pool:
-            jobs = [pool.submit(game.select_player_start_cell, "3", "181") for _ in range(2)]
+            jobs = [pool.submit(game.select_player_start_cell, "3", "182") for _ in range(2)]
         self.assertEqual(sum(j.exception() is None for j in jobs), 1)
         self.assertEqual(len(self.book.writes), 1)
 
     def test_starts(self):
         state = game.player_state("3", game.read_game_tables())
-        self.assertEqual(set(state["starts"]), set(map(str, range(1, 217))) - game.FINISHES)
-        for invalid in game.FINISHES:
+        self.assertEqual(len(state["starts"]), 82)
+        self.assertEqual(set(state["starts"]), set(state["routes"]))
+        self.assertTrue(all(plan["length"] == 7 for plan in state["routes"].values()))
+        for invalid in game.FINISHES | {"1", "181", "80"}:
             with self.assertRaises(ValueError):
                 game.select_player_start_cell("3", invalid)
         self.assertFalse(self.book.writes)
@@ -101,7 +103,7 @@ class MoveTests(unittest.TestCase):
         edges = {a["cell_id"]: [b["cell_id"] for b in cells if game.are_cells_neighbors(a, b)]
                  for a in cells}
         plans = game.route_plans(cells)
-        for start, plan in plans.items():
+        for start in edges:
             queue = [start]
             distance = {start: 0}
             for node in queue:
@@ -109,8 +111,17 @@ class MoveTests(unittest.TestCase):
                     if nxt not in distance:
                         distance[nxt] = distance[node] + 1
                         queue.append(nxt)
-            best = min((distance[f] + 1, int(f)) for f in game.FINISHES if distance[f] >= 6)
-            self.assertEqual((plan["length"], int(plan["finish"])), best)
+            ends = [int(f) for f in game.FINISHES if distance[f] == 6]
+            if start in game.FINISHES or not ends:
+                self.assertNotIn(start, plans)
+            else:
+                self.assertEqual(plans[start], {"length": 7, "finish": str(min(ends))})
+
+    def test_previous_longer_route_keeps_its_finish(self):
+        self.book.rows["Пути"].append(["3", 1, "181", ""])
+        self.book.rows["Задания"][1] = ["3", "181", "", "", "", True]
+        self.assertEqual(game.player_state("3", game.read_game_tables())["finish"], "169")
+        self.assertEqual(game.move_player_to_cell("3", "182")["finish"], "169")
 
     def test_other_finish_is_passable(self):
         state = game.select_player_start_cell("3", "41")

@@ -38,8 +38,8 @@ MAP_COLUMNS = 18
 MAP_ROWS = 12
 FINISHES = frozenset("40 64 87 117 169".split())
 CHOICES = frozenset("23 50 81 93 105 133 172".split())
-MIN_ROUTE_CELLS = 7
-MIN_MOVES = MIN_ROUTE_CELLS - 1  # Стартовая сота уже входит в маршрут.
+ROUTE_CELLS = 7
+ROUTE_MOVES = ROUTE_CELLS - 1  # Стартовая сота уже входит в маршрут.
 
 CONNECTION_ATTEMPTS = 3
 CONNECTION_RETRY_DELAY = 2
@@ -451,12 +451,11 @@ def player_state(player_id, tables):
     current = path["current_cell_id"]
     choices = {}
     cells = load_cells(tables["Клетки"][1])
-    plans = route_plans(cells)
-    finish = route_finish(path, plans)
-    starts = plans if current is None else {}
+    finish = route_finish(path, cells)
+    starts = route_plans(cells) if current is None else {}
     if current is None:
         choices = {str(c["cell_id"]): c["variants"] for c in cells
-                   if c["variants"] and str(c["cell_id"]) in plans}
+                   if c["variants"] and str(c["cell_id"]) in starts}
     elif current != finish and tasks and tasks[-1]["submitted"]:
         origin = next((c for c in cells if str(c["cell_id"]) == current), None)
         if origin:
@@ -873,7 +872,7 @@ def are_cells_neighbors(current_cell, target_cell):
 _move_lock = Lock()
 
 
-def route_plans(cells):
+def route_plans(cells, *, existing_start=None):
     # На полной карте чётные строки сдвинуты вправо. В кубических координатах
     # самая большая разность по трём осям равна длине кратчайшего пути в ходах.
     coords = {}
@@ -884,12 +883,13 @@ def route_plans(cells):
 
     plans = {}
     for cid, pos in coords.items():
-        if cid in FINISHES:
+        if cid in FINISHES or (existing_start is not None and cid != existing_start):
             continue
         candidates = []
         for end in FINISHES:
             moves = max(abs(a-b) for a, b in zip(pos, coords[end]))
-            if moves >= MIN_MOVES:
+            # Уже начатые маршруты сохраняют прежнюю цель, даже если путь длиннее.
+            if moves == ROUTE_MOVES or (cid == existing_start and moves > ROUTE_MOVES):
                 candidates.append((moves, int(end)))
         if candidates:
             # При равенстве расстояний всегда выбираем меньший номер.
@@ -898,14 +898,14 @@ def route_plans(cells):
     return plans
 
 
-def route_finish(path, plans):
+def route_finish(path, cells):
     if not path["path"]:
         return None
     start = path["path"][0]["cell_id"]
     # Сохраняем завершённый статус старых маршрутов со стартом на крестике.
     if start in FINISHES:
         return start
-    return plans[start]["finish"]
+    return route_plans(cells, existing_start=start)[start]["finish"]
 
 
 def select_player_start_cell(player_id, cell_id, variant=""):
@@ -924,7 +924,7 @@ def validate_move(player_id, target_cell_id, player_path, task_records, cells):
             "Сначала выберите стартовую клетку."
         )
 
-    if current_cell_id == route_finish(player_path, route_plans(cells)):
+    if current_cell_id == route_finish(player_path, cells):
         raise ValueError("Вы уже достигли финиша.")
 
     # Проверяем, отправлено ли задание текущей клетки
@@ -1034,7 +1034,7 @@ def save_move(player_id, cell_id, *, start, variant=""):
         if start and cell_id in FINISHES:
             raise ValueError("Эта сота зарезервирована для финиша.")
         if start and cell_id not in route_plans(cells):
-            raise ValueError(f"Маршрут должен включать минимум {MIN_ROUTE_CELLS} сот, считая старт и финиш.")
+            raise ValueError(f"Кратчайший маршрут должен включать ровно {ROUTE_CELLS} сот, считая старт и финиш.")
         options = target["variants"]
         if options and (not isinstance(variant, str) or variant not in options):
             raise ValueError("Выберите один из двух вариантов задания.")

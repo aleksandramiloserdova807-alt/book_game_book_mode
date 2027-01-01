@@ -461,7 +461,7 @@ document.addEventListener("DOMContentLoaded", function () {
         tasksPanel.replaceChildren(list);
         detailButton.hidden = !tasks.length;
         if (!tasks.length) {
-            list.textContent = "Выберите подсвеченную соту. Перед подтверждением вы увидите свой финиш.";
+            list.textContent = "Выберите подсвеченную соту. От неё до вашего финиша ровно 7 сот, включая старт и финиш.";
             showDetail(false);
             return;
         }
@@ -854,7 +854,7 @@ document.addEventListener("DOMContentLoaded", function () {
             if (currentCellId === null && plan) {
                 if (!choices[cellId]) moveTitle.textContent = "Старт · Сота " + cellId;
                 moveDescription.textContent = "Ваш финиш — сота " + plan.finish +
-                    ". Сот в кратчайшем маршруте — " + plan.length + ", включая старт и финиш." +
+                    ". Кратчайший маршрут — " + plan.length + " сот, включая старт и финиш." +
                     (choices[cellId] ? " После перехода изменить задание нельзя." : "");
             }
             moveConfirmButton.style.display = "block";

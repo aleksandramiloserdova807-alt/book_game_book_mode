@@ -149,16 +149,37 @@ function createJourneyMap(selectCellAtPointer, homeCell) {
 
     if (art) {
         const image = document.createElementNS(svgNS, "image");
-        image.setAttribute("href", art);
+        // Promise.all keeps byte order even when later requests finish first.
+        async function readPart(url) {
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    const response = await fetch(url);
+                    if (!response.ok) throw new Error("HTTP " + response.status);
+                    return await response.arrayBuffer();
+                } catch (error) {
+                    if (attempt) throw error;
+                    await new Promise(resolve => setTimeout(resolve, 600));
+                }
+            }
+        }
         image.setAttribute("width", mapWidth);
         image.setAttribute("height", mapHeight);
         image.setAttribute("preserveAspectRatio", "none");
         image.addEventListener("error", () => setGrid(true));
         image.addEventListener("load", () => {
             map.classList.add("map-ready");
-            map.style.setProperty("--landscape", 'url("' + art + '")');
+            map.style.setProperty("--landscape", 'url("' + image.getAttribute("href") + '")');
         });
         svg.appendChild(image);
+        const parts = mapFrame.dataset.parts.split(" ");
+        Promise.all(parts.map(readPart)).then(buffers => {
+            // The same URL backs the SVG and CSS previews for this document.
+            const blob = new Blob(buffers, {type: "image/webp"});
+            image.setAttribute("href", URL.createObjectURL(blob));
+        }).catch(error => {
+            console.error("Не удалось загрузить карту", error);
+            setGrid(true);
+        });
     }
     function setGrid(enabled) {
         svg.classList.toggle("show-grid", enabled);

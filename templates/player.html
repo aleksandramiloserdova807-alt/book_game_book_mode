@@ -16,7 +16,8 @@
     <main id="game-map">
 
         <!-- Same coordinate system as 216.svg. -->
-        <div id="map-frame" data-art="{{ url_for('static', filename='art/map.webp') }}?v=atlas216"></div>
+        <div id="map-frame" data-art="{{ url_for('static', filename='art/') }}"
+             data-parts="{{ map_part_urls() | join(' ') }}"></div>
         <button id="detail-toggle" aria-controls="detail" aria-expanded="false">Задание</button>
         <aside id="detail">
             <details id="illustration" open>
@@ -124,8 +125,8 @@
 
     </main>
 
-    <script src="{{ url_for('static', filename='js/journey.js') }}?v=atlas920"></script>
-    <script src="{{ url_for('static', filename='js/player.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/journey.js') }}?v=parts1"></script>
+    <script src="{{ url_for('static', filename='js/player.js') }}?v=parts1"></script>
 
 </body>
 </html>

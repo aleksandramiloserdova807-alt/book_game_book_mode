@@ -18,7 +18,8 @@
 
     <main id="game-map" class="master-view" data-color="{{ session.get('master_color', '') }}">
         <!-- Same coordinate system as 216.svg. -->
-        <div id="map-frame" data-art="{{ url_for('static', filename='art/map.webp') }}?v=atlas216"></div>
+        <div id="map-frame" data-art="{{ url_for('static', filename='art/') }}"
+             data-parts="{{ map_part_urls() | join(' ') }}"></div>
         <button id="detail-toggle" hidden aria-controls="detail" aria-expanded="false">Задание</button>
         <aside id="detail">
             <details id="illustration" open>
@@ -130,7 +131,7 @@
         </div>
     </main>
 
-    <script src="{{ url_for('static', filename='js/journey.js') }}?v=atlas920"></script>
+    <script src="{{ url_for('static', filename='js/journey.js') }}?v=parts1"></script>
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
     <script src="{{ url_for('static', filename='js/master_tasks.js') }}"></script>
     <script src="{{ url_for('static', filename='js/master_rejected.js') }}"></script>

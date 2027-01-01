@@ -1,4 +1,6 @@
 
+import hashlib
+from pathlib import Path
 import os
 import secrets
 import accounts
@@ -7,6 +9,8 @@ from datetime import timedelta
 
 from flask import (
     Flask,
+    Response,
+    abort,
     jsonify,
     render_template,
     request,
@@ -59,6 +63,32 @@ def get_profile_url():
         return url_for("master.master")
 
     return url_for("player.player_page")
+
+
+# Keep binary responses below the Serverless Containers limit, even with
+# base64 transport overhead. All parts share a content-specific cache key.
+MAP_FILE = Path(app.static_folder) / "art" / "map.webp"
+MAP_PART_SIZE = 2_000_000
+MAP_VERSION = hashlib.sha256(MAP_FILE.read_bytes()).hexdigest()[:20]
+MAP_PART_COUNT = (MAP_FILE.stat().st_size + MAP_PART_SIZE - 1) // MAP_PART_SIZE
+
+
+@app.template_global()
+def map_part_urls():
+    return [url_for("map_part", version=MAP_VERSION, index=i)
+            for i in range(MAP_PART_COUNT)]
+
+
+@app.get("/map-parts/<version>/<int:index>")
+def map_part(version, index):
+    if version != MAP_VERSION or not 0 <= index < MAP_PART_COUNT:
+        abort(404)
+    with MAP_FILE.open("rb") as source:
+        source.seek(index * MAP_PART_SIZE)
+        data = source.read(MAP_PART_SIZE)
+    return Response(data, mimetype="application/octet-stream", headers={
+        "Cache-Control": "public, max-age=31536000, immutable"
+    })
 
 
 # --------------------------------

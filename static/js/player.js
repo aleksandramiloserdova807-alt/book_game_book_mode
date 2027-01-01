@@ -95,7 +95,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         if (response.status === 401) {
-            window.location.href = "/login";
+            window.location.replace("/");
             throw new Error("Требуется авторизация.");
         }
 
@@ -993,7 +993,9 @@ document.addEventListener("DOMContentLoaded", function () {
         } else {
             // При сбое загрузки нарезки остаётся фрагмент карты.
             paintCell(front, id);
-            if (art) front.style.backgroundImage = 'url("' + art + '")';
+            if (art) front.style.backgroundImage = getComputedStyle(
+                byId("game-map")
+            ).getPropertyValue("--landscape");
         }
         dialog.querySelector("small").textContent = "Сота " + id;
         dialog.querySelector("h2").textContent = taskHeading(task);

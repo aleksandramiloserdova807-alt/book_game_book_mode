@@ -208,12 +208,12 @@ document.addEventListener("DOMContentLoaded", function () {
             if (!center) continue;
             const state = taskState(task);
             if (state === "in-progress" && id === currentCellId) continue;
-            const x = center.x + (id === currentCellId ? 15 : 0);
-            const y = center.y - (id === currentCellId ? 15 : 0);
+            const x = center.x + (id === currentCellId ? 16 : 0);
+            const y = center.y - (id === currentCellId ? 16 : 0);
             const [fill, icon] = {completed:["#106552","✓"], pending:["#285382","◷"],
                 rejected:["#903d43","!"], "in-progress":["#634818","✎"]}[state];
-            shape("circle", {cx:x, cy:y, r:13, fill, stroke:"#ffe8ad", "stroke-width":2});
-            shape("text", {x, y:y+6, fill:"white", "text-anchor":"middle", "font-size":18}).textContent = icon;
+            shape("circle", {cx:x, cy:y, r:id === currentCellId ? 9 : 12, fill, stroke:"#ffe8ad", "stroke-width":2});
+            shape("text", {x, y:y+5, fill:"white", "text-anchor":"middle", "font-size":id === currentCellId ? 14 : 17}).textContent = icon;
         }
     }
 
@@ -231,7 +231,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         marker.setAttribute("cx", center.x);
         marker.setAttribute("cy", center.y);
-        marker.setAttribute("r", "7");
+        marker.setAttribute("r", "13");
         marker.setAttribute("fill", currentPlayerColor || "#333333");
         marker.setAttribute("stroke", "#ffffff");
         marker.setAttribute("stroke-width", "2");
@@ -277,7 +277,7 @@ document.addEventListener("DOMContentLoaded", function () {
             const unitX = dx / distance;
             const unitY = dy / distance;
 
-            const startOffset = 9;
+            const startOffset = 15;
             const endOffset = 12;
 
             const arrow = document.createElementNS(svgNS, "line");

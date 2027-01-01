@@ -173,6 +173,7 @@ function createJourneyMap(selectCellAtPointer, homeCell) {
 
     mapLayer.appendChild(fragment);
     mapFrame.appendChild(svg);
+    watchMapPlayers(svg, cellCenters);
 
     // ============================================================
     // МАСШТАБ И ПОЛОЖЕНИЕ КАРТЫ
@@ -186,7 +187,7 @@ function createJourneyMap(selectCellAtPointer, homeCell) {
     };
 
     const maxWidth = mapWidth;
-    const minWidth = mapWidth / 12;
+    const minWidth = mapWidth / 3.5;
 
     function limitView() {
 
@@ -397,4 +398,150 @@ function setFrameColor(color) {
     if (!/^#[a-f0-9]{6}$/i.test(color)) return;
     const rgb = color.slice(1).match(/../g).map(pair => parseInt(pair, 16));
     document.documentElement.style.setProperty("--player-rgb", rgb.join(", "));
+}
+
+// Both roles receive only other players, ordered by arrival at their current cell.
+function watchMapPlayers(svg, centers) {
+    const make = tag => document.createElementNS(svg.namespaceURI, tag);
+    const layer = make("g");
+    layer.classList.add("map-visitors");
+    svg.append(layer);
+    const tooltip = document.createElement("div");
+    tooltip.className = "visitor-info";
+    tooltip.hidden = true;
+    tooltip.setAttribute("role", "tooltip");
+    document.body.append(tooltip);
+    let active = null;
+    let hideTimer;
+    function hide() {
+        clearTimeout(hideTimer);
+        tooltip.hidden = true;
+        active = null;
+    }
+    function later() {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(hide, 180);
+    }
+    tooltip.onpointerenter = () => clearTimeout(hideTimer);
+    tooltip.onpointerleave = later;
+    document.addEventListener("pointerdown", e => {
+        if (!tooltip.contains(e.target) && !e.target.closest(".visitor-dot")) hide();
+    });
+    document.addEventListener("keydown", e => { if (e.key === "Escape") hide(); });
+    window.addEventListener("resize", hide);
+    svg.addEventListener("wheel", hide);
+    function show(dot, id, people) {
+        clearTimeout(hideTimer);
+        active = dot;
+        const heading = document.createElement("strong");
+        heading.textContent = "Сота №" + id;
+        tooltip.replaceChildren(heading);
+        for (const person of people) {
+            const row = document.createElement("div");
+            const swatch = document.createElement("i");
+            swatch.style.backgroundColor = person.color;
+            row.append(swatch, person.name + " · Ход " + person.order);
+            tooltip.append(row);
+        }
+        tooltip.hidden = false;
+        tooltip.scrollTop = 0;
+        const rect = dot.getBoundingClientRect();
+        const left = rect.left - tooltip.offsetWidth - 5;
+        const right = rect.right + 5;
+        const above = rect.top - tooltip.offsetHeight - 4;
+        const fitsRight = right + tooltip.offsetWidth < innerWidth - 6;
+        const side = fitsRight || left > 6;
+        const x = fitsRight && (!dot.previousElementSibling || left < 6) ? right : left;
+        const y = side ? rect.top + rect.height / 2 - tooltip.offsetHeight / 2
+            : (above > 6 ? above : rect.bottom + 4);
+        tooltip.style.left = (side ? x : (innerWidth - tooltip.offsetWidth) / 2) + "px";
+        tooltip.style.top = Math.max(6, Math.min(y, innerHeight - tooltip.offsetHeight - 6)) + "px";
+    }
+    function marker(id, people, x, y) {
+        const grouped = people.length > 1;
+        const dot = make("g");
+        dot.classList.add("visitor-dot");
+        dot.setAttribute("transform", "translate(" + x + " " + y + ")");
+        dot.setAttribute("tabindex", "0");
+        dot.setAttribute("role", "button");
+        dot.setAttribute("aria-label", "Сота " + id + ". " + people.map(p => p.name + ", ход " + p.order).join(". "));
+        const circle = make("circle");
+        circle.setAttribute("r", grouped ? 8 : 7);
+        circle.setAttribute("fill", grouped ? "#fff" : people[0].color);
+        dot.append(circle);
+        if (grouped) {
+            const label = make("text");
+            label.setAttribute("text-anchor", "middle");
+            label.setAttribute("y", "2.7");
+            label.setAttribute("font-size", Math.min(9, 23 / String(people.length).length / 1.5));
+            label.textContent = "+" + people.length;
+            dot.append(label);
+        }
+        const reveal = () => show(dot, id, people);
+        dot.onpointerenter = e => { if (e.pointerType === "mouse" && !e.buttons) reveal(); };
+        dot.onpointerleave = e => { if (e.pointerType === "mouse" && active === dot) later(); };
+        dot.onfocus = reveal;
+        dot.onblur = () => { if (active === dot) later(); };
+        dot.onpointerdown = e => { e.stopPropagation(); reveal(); };
+        dot.onkeydown = e => { if (e.key === "Enter" || e.key === " ") reveal(); };
+        return dot;
+    }
+
+    const drawn = new Map();
+    function draw(players) {
+        const groups = new Map();
+        for (const player of players) {
+            const id = String(player.cell_id);
+            if (!centers.has(id)) continue;
+            if (!/^#[a-f0-9]{6}$/i.test(player.color)) player.color = "#ffffff";
+            if (!groups.has(id)) groups.set(id, []);
+            groups.get(id).push(player);
+        }
+        for (const [id, group] of drawn) {
+            if (group.dataset.state === JSON.stringify(groups.get(id))) continue;
+            if (active && group.contains(active)) hide();
+            group.remove();
+            drawn.delete(id);
+        }
+        for (const [id, people] of groups) {
+            if (drawn.has(id)) continue;
+            const {x, y} = centers.get(id);
+            const group = make("g");
+            group.dataset.state = JSON.stringify(people);
+            group.dataset.cellId = id;
+            group.append(marker(id, people.slice(0, 1), x + 20, y + 9));
+            if (people.length > 1) group.append(marker(id, people.slice(1), x + 6, y + 20));
+            layer.append(group);
+            drawn.set(id, group);
+        }
+    }
+
+    let timer, loading = false;
+    async function refresh() {
+        clearTimeout(timer);
+        if (document.hidden || loading) return;
+        loading = true;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 12000);
+        let delay = 2000;
+        try {
+            const response = await fetch("/api/map/players", {cache:"no-store", signal:controller.signal});
+            if (response.status === 401) {
+                draw([]);
+                delay = 0;
+                return;
+            }
+            if (!response.ok) throw new Error();
+            draw((await response.json()).players);
+        } catch {
+            // Keep the last known positions while the connection recovers.
+            delay = 6000;
+        } finally {
+            clearTimeout(timeout);
+            loading = false;
+            if (delay && !document.hidden) timer = setTimeout(refresh, delay);
+        }
+    }
+    document.addEventListener("visibilitychange", refresh);
+    refresh();
 }

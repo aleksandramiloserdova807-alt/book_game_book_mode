@@ -626,8 +626,85 @@ def load_player_color(player_id):
 
 
 # --------------------------------
-# СОХРАНЕНИЕ ЦВЕТА ИГРОКА
+# ПОЗИЦИИ НА КАРТЕ
 # --------------------------------
+
+# Все вкладки одного процесса читают один снимок. Успешные ходы и смена
+# цвета обновляют его сразу. Периодическое чтение учитывает ручные правки.
+_positions_lock = Lock()
+_roster = None
+_positions = {}
+_refresh_at = 0
+
+
+def read_positions():
+    result = connect_to_google_sheets().values_batch_get(
+        ["'Игроки'!A:D", "'Пути'"]
+    )
+    players, paths = [item["values"] for item in result["valueRanges"]]
+    if not {"Player_ID", "Имя игрока", "Цвет игрока", "Мастер"} <= set(players[0]):
+        raise ValueError("Проверьте столбцы A:D листа «Игроки».")
+    roster = {}
+    for row in players[1:]:
+        data = dict(zip(players[0], row))
+        uid = normalize_player_id(data.get("Player_ID"))
+        if uid and not is_master_flag(data.get("Мастер")):
+            roster[uid] = {
+                "name": str(data.get("Имя игрока", "")).strip() or "Игрок",
+                "color": str(data.get("Цвет игрока", "")).strip() or "#ffffff"
+            }
+
+    positions = {}
+    for index, row in enumerate(paths[1:], 2):
+        data = dict(zip(paths[0], row))
+        uid = normalize_player_id(data.get("Player_ID"))
+        if uid not in roster:
+            continue
+        try:
+            order = int(data["Порядок"])
+            cell = int(data["Cell_ID"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if uid not in positions or order >= positions[uid]["order"]:
+            positions[uid] = {
+                "cell_id": str(cell), "order": order,
+                "arrival": (str(data.get("Дата перехода", "")), index)
+            }
+    return roster, positions
+
+
+def update_position(uid, *, color=None, position=None):
+    global _refresh_at
+    with _positions_lock:
+        if _roster is None or uid not in _roster:
+            _refresh_at = 0
+            return
+        if color is not None:
+            _roster[uid]["color"] = color
+        if position is not None:
+            _positions[uid] = position
+
+
+def map_players(viewer_id):
+    global _roster, _positions, _refresh_at
+    with _positions_lock:
+        if time.monotonic() >= _refresh_at:
+            try:
+                _roster, _positions = read_positions()
+            except Exception:
+                # Не повторять запрос к Sheets при каждом опросе браузера.
+                _refresh_at = time.monotonic() + 60
+                raise
+            _refresh_at = time.monotonic() + 15
+        if _roster is None:
+            raise RuntimeError("Позиции игроков временно недоступны.")
+        viewer_id = normalize_player_id(viewer_id)
+        ordered = sorted(_positions.items(), key=lambda item: item[1]["arrival"])
+        return [
+            {**_roster[uid], "cell_id": pos["cell_id"], "order": pos["order"]}
+            for uid, pos in ordered if uid != viewer_id
+        ]
+
 
 def save_player_color(player_id, color):
 
@@ -663,6 +740,7 @@ def save_player_color(player_id, color):
                 color
             )
 
+            update_position(normalized_id, color=color)
             return color
 
     raise ValueError(
@@ -888,6 +966,7 @@ def save_move(player_id, cell_id, *, start):
 
         order = len(path["path"]) + 1
         date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        path_index = next_row(tables["Пути"][1])
         updates = [prepare_row(tables, "Пути", {
             "Player_ID": player_id, "Cell_ID": cell_id,
             "Порядок": order, "Дата перехода": date
@@ -913,6 +992,9 @@ def save_move(player_id, cell_id, *, start):
         }
         connect_to_google_sheets().values_batch_update({
             "valueInputOption": "USER_ENTERED", "data": updates
+        })
+        update_position(player_id, position={
+            "cell_id": cell_id, "order": order, "arrival": (date, path_index)
         })
         return result
 

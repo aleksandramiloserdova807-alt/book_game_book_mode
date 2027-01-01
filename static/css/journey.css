@@ -232,3 +232,19 @@ body.login-page {
         max-height:calc(100dvh - var(--gap) - 132px);
     }
 }
+
+.player-map-marker, .visitor-dot { filter:drop-shadow(0 1px 1.5px #061426) }
+.visitor-dot { cursor:help; outline:none }
+.visitor-dot circle { stroke:#fff; stroke-width:1.5 }
+.visitor-dot circle[fill="#fff"] { stroke:#14283d; stroke-width:1.1 }
+.visitor-dot:hover circle, .visitor-dot:focus-visible circle { stroke:#ffe097; stroke-width:2.5 }
+.visitor-dot text { pointer-events:none; font-family:Arial,sans-serif; font-weight:800; fill:#092039 }
+.visitor-info {
+    position:fixed; z-index:90; padding:10px 14px; max-width:min(300px,85vw);
+    max-height:40vh; overflow:auto; overflow-wrap:anywhere; border-radius:9px;
+    background:#092139f5; color:#fff9e9; border:1px solid #e6c982ad;
+    box-shadow:0 4px 16px #04132766; font:14px/1.5 Arial,sans-serif;
+}
+.visitor-info strong { color:var(--gold); font: bold 16px Georgia,serif }
+.visitor-info div { display:flex; align-items:center; gap:8px; margin-top:5px }
+.visitor-info i { flex:none; width:12px; height:12px; border-radius:50%; border:1px solid white }

@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from flask import (
     Flask,
+    jsonify,
     render_template,
     request,
     redirect,
@@ -13,6 +14,7 @@ from flask import (
 )
 
 from google_sheets import (
+    map_players,
     find_master_by_credentials,
     find_player_by_credentials
 )
@@ -148,8 +150,22 @@ def login():
 
 
 # --------------------------------
-# ВЫХОД ИЗ АККАУНТА
+# ПОЗИЦИИ ИГРОКОВ
 # --------------------------------
+
+@app.get("/api/map/players")
+def get_map_players():
+    if not is_logged_in():
+        return jsonify(success=False), 401
+    try:
+        players = map_players(session["player_id"])
+    except Exception:
+        app.logger.exception("Ошибка обновления позиций игроков")
+        return jsonify(success=False), 503
+    response = jsonify(success=True, players=players)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
 
 @app.route("/logout")
 def logout():
